@@ -70,10 +70,10 @@ Shared text for this section: [pair-collaboration-common.md#pair-support](pair-c
 
 On a Codex host:
 
-- A native role waits with `pair_wait`.
-- Start a standalone role with `spawn_agent` and `agent_type: "arc_<suffix>"`, then send `attach` at once with `role` and the returned thread ID as `agentId`. Under Mixed routing the role is `arc_routing_<suffix>`: `pair-open`, or `attach` for an `on-demand` role, takes its `dispatchId` before the start, and the thread ID goes to `observe` `started` as `nativeAgentId`.
+- A native role of a fix pair ends its turn when `pair_send` returns `end_turn`. A native role of a question pair waits with `pair_wait`.
+- Start a standalone role with `spawn_agent` and `agent_type: "arc_<suffix>"`, then send `attach` at once with `role` and the returned thread ID as `agentId`. Under Mixed routing the role is `arc_routing_<suffix>`: `pair-open`, or `attach` for an `on-demand` role without `prepare`, takes its `dispatchId` before the start, and the thread ID goes to `observe` `started` as `nativeAgentId`.
 - Wake a native role that ended with `followup_task` for the same agent, after `attach`, and give it the new token. If this was the first `attach` of a standalone role, give it the token it already has.
-- On the attention code `wake_member`, call `attach` for that role first, then wake its ended agent with `followup_task` and give it the new token and its pair brief.
+- On the attention code `wake_member`, call `attach` for that role first, then wake its ended agent with `followup_task` and give it the new token and its pair brief. Every later turn of a native role in a fix pair opens this way.
 - Watch the pair with `pair_wait` on server `arc-pair` and the `watch` token from `arc_pair_open`. One call takes up to 10 watch tokens and waits up to 570 seconds. DO NOT use `wait_agent` for a pair.
 - `attention` carries `pairId`, `code`, `role` and other details; handle it, then wait again. `ended` carries `pairId`, `state` and `endReason`; remove that token from the next call.
 - `paused` carries `pairId` and `pauseReason`. It reports a pause without an attention code, such as `requested`. After you send `pause`, keep waiting with the token until this status. Then handle the reason and leave the token out of further calls until the pair is `open` again, because a pair that is already paused makes the next call return at once. If no other token is left, do not call `pair_wait` until then.

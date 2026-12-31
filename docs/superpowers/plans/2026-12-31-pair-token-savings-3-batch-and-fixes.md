@@ -1900,7 +1900,7 @@ As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepar
 
 **Interfaces:** 없음.
 
-- [ ] **Step 1: 실패하는 테스트.** `the pair fragment reaches only the roles that can join a pair`에 더한다.
+- [x] **Step 1: 실패하는 테스트.** `the pair fragment reaches only the roles that can join a pair`에 더한다.
 
 ```js
   const {text} = registry.fragments.find(fragment => fragment.id === id);
@@ -1910,8 +1910,8 @@ As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepar
   assert.match(messages, /a role whose turn ended on `end_turn` is not woken for a report/);
 ```
 
-- [ ] **Step 2: 실패 확인.**
-- [ ] **Step 3: 문장.**
+- [x] **Step 2: 실패 확인.**
+- [x] **Step 3: 문장.**
   - `agent-fragments.json:14`에서 "With a pair token, ..." 문장을 바꾼다.
 
 ```text
@@ -1939,11 +1939,11 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
   - `pair-collaboration-common.md`, "`pair_send` returns `next: "wait"`, ..." 문장의 첫 문장:
 
 ```text
-`pair_send` returns `next: "wait"`, `next: "end_turn"` for a native role of a fix pair on a Codex host, or `next: "end"` after `escalate` and `submitted`.
+`pair_send` returns `next: "wait"`, `next: "end_turn"` for a native role of a fix pair on a host where roles do not wait between turns, or `next: "end"` after `escalate` and `submitted`.
 ```
 
-  - `pair-trouble-common.md`, `native_absent` 행의 끝: `A Codex role that sent its message and ended its turn is not this case; the pair shows `wake_member` at its next turn.`
-  - 같은 파일, "A native role that ended without a message" 문단의 끝: `When the last text of a Codex role starts with `pair turn sent`, it has sent its message: keep that text and do nothing until `wake_member` or the end of the pair.`
+  - `pair-trouble-common.md`, `native_absent` 행의 끝: `A role that sent its message and ended its turn on `end_turn` is not this case; the pair shows `wake_member` at its next turn.`
+  - 같은 파일, "A native role that ended without a message" 문단의 끝: `When the last text of a role has the line `pair turn sent`, it has sent its message: keep that text and do nothing until `wake_member` or the end of the pair.`
   - `codex/skill/references/pair-collaboration.md`의 첫 항목 "- A native role waits with `pair_wait`."와 `wake_member` 항목:
 
 ```text
@@ -1954,8 +1954,12 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
 - On the attention code `wake_member`, call `attach` for that role first, then wake its ended agent with `followup_task` and give it the new token and its pair brief. Every later turn of a native role in a fix pair opens this way.
 ```
 
-- [ ] **Step 4: GEN의 3과 4, 통과 확인.** 저장소의 `codex/agents/*`와 `claude/agents/*`는 바뀌지 않아야 한다.
-- [ ] **Step 5: 수락과 commit.** `docs(pair): Codex 역할이 차례를 마치는 규칙 반영`
+  - 같은 파일, standalone 역할의 시작을 적은 항목: `` `pair-open`, or `attach` for an `on-demand` role, takes its `dispatchId` before the start``를 `` `pair-open`, or `attach` for an `on-demand` role without `prepare`, takes its `dispatchId` before the start``로 바꾼다.
+
+  공용 짝 문서의 문장에는 platform 이름을 쓰지 않는다. `tests/test_claude_payload.py`가 막는다.
+
+- [x] **Step 4: GEN의 3과 4, 통과 확인.** 저장소의 `codex/agents/*`와 `claude/agents/*`는 바뀌지 않아야 한다.
+- [x] **Step 5: 수락과 commit.** `docs(pair): Codex 역할이 차례를 마치는 규칙 반영`
 
 **완료 기준**
 - P3-T10-C2(S7): `end_turn`으로 마친 역할을 보고 때문에 깨우지 않는다는 규칙이 역할과 Orchestrator의 문장에 모두 있다.
@@ -1969,10 +1973,13 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
 | T10-K2 | NODE-TEST `tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/test-baselines.test.mjs tests/node/manifest.test.mjs` |
 | T10-K3 | PINS, POLICY-CHECK, MANIFEST-CHECK |
 | T10-K4 | `ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests/test_harness_contract.py` |
+| T10-K5 | `ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests/test_claude_payload.py` |
 
 **고정된 것:** `agent-fragments.test.mjs:68`의 `first call `pair_wait` with `waitMs: 0``(유지), golden, rendering baseline.
 
 **멈출 조건:** 저장소의 agent 파일이 바뀌면 멈춘다.
+
+**실행 결과:** 2027-01-01, 첫 짝 `pair-d0dca8dd6ca6`은 필수 검사에 없던 `tests/test_claude_payload.py`의 실패로 `needs_change`로 끝났다. 사용자가 계획의 변경을 승인한 뒤 짝 `pair-5f3bf7b18d25`이 첫 검증에서 통과했다. K1 101개, K2 180개, K4 34개, K5 46개 통과, K3 종료 코드 0.
 
 ---
 
@@ -1997,6 +2004,7 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
 - [ ] **Step 1: 문장을 바꾼다.** 값과 설명만 바꾸는 문서 작업이라 새 실패 테스트를 두지 않는다. 예시는 `pair collaboration examples match the runtime checks`가 확인한다.
   - 예시: `{"pairIds": ["pair-0123456789ab"], "waitMs": 3900000}`. 바로 아래에 `A `pair-status` wait of the CLI lasts at most 65 minutes, which covers the longest turn. A wait through MCP keeps the platform limit.`를 더한다.
   - Claude 문서: `with `pairIds` and `waitMs: 570000` on stdin`을 `with `pairIds` and `waitMs: 3900000` on stdin`으로 바꾼다.
+  - Claude 문서의 standalone 역할의 시작을 적은 항목: `` `pair-open`, or `attach` for an `on-demand` role, takes its `dispatchId` before the start``를 `` `pair-open`, or `attach` for an `on-demand` role without `prepare`, takes its `dispatchId` before the start``로 바꾼다.
   - 영어 운영 문서의 CLI 행 끝: `A `pair-status` wait can last up to 65 minutes.`
   - 한국어 운영 문서의 CLI 행 끝: `` `pair-status`는 최대 65분까지 기다릴 수 있습니다. ``
 - [ ] **Step 2: GEN의 3과 4, 통과 확인.**
@@ -2012,6 +2020,7 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
 | T11-K1 | NODE-TEST `tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/rule-pins.test.mjs` |
 | T11-K2 | NODE-TEST `tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/test-baselines.test.mjs tests/node/manifest.test.mjs` |
 | T11-K3 | PINS, MANIFEST-CHECK |
+| T11-K4 | `ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests/test_claude_payload.py` |
 
 **고정된 것:** 규칙 pin RP-570은 `observe`의 `waitMs` 문장이다. 그 문장은 바꾸지 않는다.
 
@@ -2076,6 +2085,7 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 | T12-K1 | NODE-TEST `tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/rule-pins.test.mjs` |
 | T12-K2 | NODE-TEST `tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/test-baselines.test.mjs tests/node/manifest.test.mjs` |
 | T12-K3 | PINS, MANIFEST-CHECK |
+| T12-K4 | `ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests/test_claude_payload.py` |
 
 **고정된 것:** 규칙 pin은 짝 문서를 확인하지 않는다(spec 5.1). golden과 rendering baseline은 바뀐다.
 
@@ -2104,6 +2114,7 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 | `agent-fragments` | T10 |
 | `runtime-versions`, `runtime-assets`, `runtime-ts-contract`, `runtime-core`, `manifest`, `installed-layout-golden`, `platform-registry`, `plan`, `test-baselines` | 생성물과 목록을 바꾼 모든 작업 |
 | `instruction-language`, `rule-pins`, `tests/test_harness_contract.py` | T9~T12 |
+| `tests/test_claude_payload.py` | T10~T12 |
 
 **계약과 정적 검사:** BUILD-CHECK, MANIFEST-CHECK, POLICY-CHECK, PINS, GOLDEN-DIFF, BASELINE-DIFF
 
@@ -2119,3 +2130,4 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 |---|---|---|
 | 2026-12-31 | P3-T9에 platform `coordination.md` 4개, 테스트 `a conditional section holds only its condition and links`, 기준 P3-T9-C4를 더함. spec 표기를 version 4로 고치고 C-1~C-3의 통과를 적음 | `Mixed routing`을 쓰지 않는 독자가 Gemini와 Grok의 host 제한과 옛 배정 기록의 위치를 건너뛰었다. 사용자가 같은 날 승인했다 |
 | 2027-01-01 | P3-T5에 `tests/node/runtime-ts-contract.test.mjs`를 더함(모듈 수 48 → 49) | 새 모듈을 세는 테스트가 파일 목록에서 빠져 있었다. 사용자가 같은 날 승인했다 |
+| 2027-01-01 | P3-T10의 공용 문장 세 개에서 platform 이름을 빼고, P3-T10~T12에 `tests/test_claude_payload.py`를 더함. P3-T10과 P3-T11에서 Codex와 Claude 문서의 native 시작 문장을 `prepare` 순서에 맞추고, `pair turn sent`를 첫 줄이 아닌 줄로도 알아보게 함 | Claude용 문서에 다른 platform 이름을 막는 테스트가 실패했다. 시작 문장은 P3-T9의 새 순서와 어긋났고, routed 역할은 보고의 첫 줄에 `arc-routing rev`를 쓴다 |

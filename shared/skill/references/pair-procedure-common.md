@@ -91,7 +91,7 @@ NEVER commit during a running turn. A running bridge can then fail with `permiss
 
 ### Ending and acceptance
 
-A pair ends as `passed`, `escalated`, `failed` or `cancelled`. Under mixed routing, record the native `completed` event for each native member only then, with its UI evidence when required. A `resume` member gets no event.
+A pair ends as `passed`, `escalated`, `failed` or `cancelled`. Under mixed routing, record the native `completed` event for each native member only then, with its UI evidence when required. For a role whose last turn ended on `end_turn`, read its messages and the text of that turn as its final report, then record `completed`. DO NOT wake it for a report. A `resume` member gets no event.
 
 A question pair has nothing to accept: its `acceptance` is `null`. Review the draft in the final report as usual; [After an observation pair](pair-observation-common.md#after-an-observation-pair) covers a review. The acceptance checks below are for fix pairs.
 

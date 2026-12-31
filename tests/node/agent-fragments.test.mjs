@@ -66,6 +66,11 @@ test('the pair fragment reaches only the roles that can join a pair', async () =
   const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
   const id = 'common.pair-collaboration';
   assert.match(registry.fragments.find(fragment => fragment.id === id).text, /first call `pair_wait` with `waitMs: 0`/);
+  const {text} = registry.fragments.find(fragment => fragment.id === id);
+  assert.match(text, /follow the `next` value that `pair_send` returns: on `end_turn`, end your turn with the short text that the pair rules name; the assignment continues and Orchestrator wakes you if you have another turn\./);
+  const messages = await readFile(new URL('shared/skill/references/pair-collaboration-common.md', root), 'utf8');
+  for (const next of ['wait', 'end_turn', 'end']) assert.ok(messages.includes(`\`${next}\`:`), next);
+  assert.match(messages, /a role whose turn ended on `end_turn` is not woken for a report/);
   const targets = registry.targets.filter(target => target.fragments.includes(id)).map(target => target.path).sort();
   const roles = ['architect', 'implementer', 'planner', 'reviewer', 'scouter', 'tester'];
   assert.deepEqual(targets, ['claude', 'codex'].flatMap(platform => roles.map(role => `${platform}/agents/arc-${role}.md`)));
