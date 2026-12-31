@@ -1318,7 +1318,7 @@ export async function loadPairReferences({hostHome,role}:{hostHome:string;role:s
 
 **Interfaces:** `endsNativeTurn(pair: PairRecord, role: string): boolean`. `pair_send`의 `next`는 `'wait'|'end_turn'|'end'`.
 
-- [ ] **Step 1: 실패하는 테스트.** `pair-service.test.mjs`:
+- [x] **Step 1: 실패하는 테스트.** `pair-service.test.mjs`:
 
 ```js
 test('only a native role of a Codex fix pair is told to end its turn',async t=>{
@@ -1383,8 +1383,8 @@ test('a Codex role is also woken when a resume hands it the turn directly',async
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: `next`가 `wait`이고 깨우기가 없어 실패한다.
-- [ ] **Step 3: 구현.** `pair-relay.mts`:
+- [x] **Step 2: 실패 확인.** 기대: `next`가 `wait`이고 깨우기가 없어 실패한다.
+- [x] **Step 3: 구현.** `pair-relay.mts`:
 
 ```ts
 /** On a Codex host a native role of a fix pair ends its turn after a message, because every wait there is a call of its own. */
@@ -1427,8 +1427,8 @@ const NATIVE_LISTENING_MS=15000;
  const sendResult=(duplicate:boolean)=>({accepted:true,seq,duplicate,next});
 ```
 
-- [ ] **Step 4: GEN, 통과 확인.**
-- [ ] **Step 5: 수락과 commit.** `feat(pair): Codex native 역할이 메시지 뒤에 차례를 마치고 깨워지게 함`
+- [x] **Step 4: GEN, 통과 확인.**
+- [x] **Step 5: 수락과 commit.** `feat(pair): Codex native 역할이 메시지 뒤에 차례를 마치고 깨워지게 함`
 
 **완료 기준**
 - P3-T6-C1(S7): `end_turn`은 Codex host의 fix 짝 native 역할에만 나온다.
@@ -1446,6 +1446,8 @@ const NATIVE_LISTENING_MS=15000;
 **고정된 것:** `next:'wait'`를 기대하는 기존 테스트(host가 Claude라 그대로), `runtime-exports.json`, `baselineHash`, MANIFEST.
 
 **멈출 조건:** 깨우기가 같은 차례에 두 번 나오면 멈추고 상태를 알린다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-faa3c8f00a76`이 수정 한 번 뒤 통과했다. F1은 메시지를 보낸 뒤 다시 기다리는 역할이 깨우기 대상이 되던 문제라 `waitPairTurn`이 대기 시각을 새로 잡게 했고, F2는 역할이 스스로 돌아왔을 때 깨우기 요청이 남던 문제라 그 요청을 지우게 했다. `lastMessageAt`을 export로 바꾸고 테스트 3개를 더했다. K1 445개, K2 192개 통과, K3 종료 코드 0.
 
 ---
 

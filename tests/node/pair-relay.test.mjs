@@ -199,6 +199,66 @@ test('a silent native member pauses and a second wake ends the pair',async t=>{
  const ended=await woken.run(1);assert.deepEqual([ended.state,ended.endReason],['escalated','execution_failed']);
 });
 
+/** The native Implementer sent seq 1 and the bridge Tester fails it, so seq 3 is the next turn of the Implementer. */
+async function endedFixer(t,{host='codex',listening=null,listenOnWake=false}={}){
+ const start=Date.parse(AT),iso=ms=>new Date(start+ms).toISOString();
+ const members=[member(I,{route:'native',agentId:'a1',tokenHash:SHA('e'),attached:iso(-60000)}),member(T,{start:'on-demand',dispatchId:null,prepare:{role:T,mode:'task'}})];
+ const f=await relay(t,{replies:[done(1),judged(2,'fail')]},{members,host:{platform:host,executionEnvironment:host+'-cli'}}),wakes=[],{sleep}=f.ports;
+ Object.assign(f.leases.get('impl-1'),{route:'native',state:'running',nativeAgentId:'a1'});
+ await appendMessage(f.home,{version:1,pairId:PAIR_ID,from:I,to:T,...done(1),bodySha256:SHA('b'),source:'pair-tool',createdAt:AT});
+ if(listening)await markSeen(f.home,PAIR_ID,I,{seq:1,at:start+listening.at,waitingSince:start+listening.since});
+ f.ports.sleep=async ms=>{
+  await sleep(ms);const {attention}=await readPairRecord(f.home,PAIR_ID);
+  if(attention?.code!=='wake_member')return;
+  wakes.push(attention.role);assert.equal(wakes.length,1,'one wake for one turn');
+  if(listenOnWake){
+   const now=f.ports.now();
+   await markSeen(f.home,PAIR_ID,I,{seq:1,at:now,waitingSince:now});
+   return;
+  }
+  await writeControl(f.home,PAIR_ID,{requestId:'woken',action:'attach',role:I,agentId:'a1',tokenHash:SHA('f')});
+ };
+ return {f,wakes,iso};
+}
+const untilTurn=(f,generation,seq)=>assert.rejects(f.run(generation,{beforeStep:async name=>{
+ const {turn}=await readPairRecord(f.home,PAIR_ID);if(name==='wait'&&turn.seq===seq)throw Error('turn '+seq);
+}}),new RegExp('turn '+seq));
+
+test('a Codex role that ended its turn is woken and a waiting one is not',async t=>{
+ for(const [label,options,expected] of [
+  ['ended',{},[I]],
+  ['waiting',{listening:{at:1,since:1}},[]],
+  ['stopped waiting',{listening:{at:-15001,since:1}},[I]],
+  ['waited only before its message',{listening:{at:0,since:-1}},[I]],
+  ['Claude host',{host:'claude'},[]],
+ ]){
+  const {f,wakes}=await endedFixer(t,options);
+  await untilTurn(f,1,3);
+  const {members,attention}=await readPairRecord(f.home,PAIR_ID);
+  assert.deepEqual([wakes,members[0].absences,attention],[expected,0,null],label);
+ }
+});
+
+test('a Codex role is also woken when a resume hands it the turn directly',async t=>{
+ const {f,wakes}=await endedFixer(t),pair=await readPairRecord(f.home,PAIR_ID);
+ await writePairRecord(f.home,{...pair,state:'paused',pauseReason:'baseline_worktree',attention:{code:'member_hold'}},{generation:0,now:Date.parse(AT)});
+ await writeControl(f.home,PAIR_ID,{requestId:'go',action:'resume',note:'Cleaned'});
+ await untilTurn(f,1,2);
+ assert.deepEqual([wakes,(await readPairRecord(f.home,PAIR_ID)).members[0].absences],[[I],0]);
+});
+
+for(const step of ['hand','prepare']){
+ test(`a Codex native role that starts waiting clears the wake from ${step}`,async t=>{
+  const {f,wakes}=await endedFixer(t,{listenOnWake:true}),pair=await readPairRecord(f.home,PAIR_ID);
+  const turn={...pair.turn,seq:2,status:'starting',step,segment:null};
+  await writePairRecord(f.home,{...pair,turn,state:'paused',pauseReason:'requested'},{generation:0,now:Date.parse(AT)});
+  await writeControl(f.home,PAIR_ID,{requestId:'go',action:'resume'});
+  const next=step==='prepare'?'hand':'wait';
+  await assert.rejects(f.run(1,{beforeStep:name=>{if(name===next)throw Error('next step');}}),/next step/);
+  assert.deepEqual([wakes,(await readPairRecord(f.home,PAIR_ID)).attention],[[I],null]);
+ });
+}
+
 test('a contact shortly before the turn counts unless the role spoke or was attached again after it',async t=>{
  const cases=[
   ['one minute before the turn',{seen:-60000},'turn_overdue'],

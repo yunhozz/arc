@@ -77,6 +77,8 @@ const QUESTION_CLASSES:Record<string,string[]>={arc_scouter:['fact','unanswerabl
 const QUESTION_TEXT_MAX=2000;
 /** The longest time that a native member waits in pair_wait before it ends. */
 const NATIVE_WAIT_MS=3900000;
+/** A role inside pair_wait writes `seen` again every 5 seconds. */
+const NATIVE_LISTENING_MS=15000;
 export const SEVERITIES=['critical','high','medium','low'];
 const VERDICTS=['proven','unmet','unverified'];
 const RESULTS=['pass','fail'];
@@ -515,6 +517,10 @@ function decideQuestion(pair:PairRecord,message:PairMessage):PairDecision {
  return stop?ended('escalated',stop):{type:'hand',to:roleOf(pair,'asker')!,next:'work'};
 }
 
+/** On a Codex host a native role of a fix pair ends its turn after a message, because every wait there is a call of its own. */
+export const endsNativeTurn=(pair:PairRecord,role:string)=>pair.host.platform==='codex' && !isQuestionKind(pair.kind) &&
+ pair.members.some(member=>member.role===role && member.route==='native');
+
 export function decidePairTurn({pair,message,stagingNeeded=false}:{pair:PairRecord;message:PairMessage;stagingNeeded?:boolean}):PairDecision {
  const body=message.body as Dict;
  if(message.kind==='hold')return {type:'pause',reason:body.reason,detail:body.detail};
@@ -797,7 +803,7 @@ const ownIntents=(state:Dict,pair:PairRecord):Dict[]=>state.intents.filter((inte
 const prepared=(state:Dict,pair:PairRecord)=>ownIntents(state,pair).filter(intent=>intent.status==='prepared');
 
 /** When this role last sent a message of this pair, or null. */
-async function lastMessageAt(userHome:string,pair:PairRecord,role:string):Promise<number|null> {
+export async function lastMessageAt(userHome:string,pair:PairRecord,role:string):Promise<number|null> {
  for(let seq=pair.turn?.seq??0;seq>0;seq--){
   const message=await readMessage(userHome,pair.pairId,seq);
   if(message?.from===role)return Date.parse(message.createdAt);
@@ -1031,10 +1037,17 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   seq,actor:role,next,attempt:0,retries:0,segment:null,status:'starting',step:'hand',contentBefore,
   startedAt:at(ports.now()),deadlineAt:null
  });
- /** A native member that ended before the pair opened works again only after the attach that follows its wake. */
- const needsWake=(selected:PairMember)=>selected.route==='native' && (selected.start==='resume'
+ /** Whether a native member ended after its last message and has not been attached since. */
+ const endedTurn=async(selected:PairMember)=>{
+  if(!endsNativeTurn(pair,selected.role))return false;
+  const sent=await lastMessageAt(userHome,pair,selected.role);
+  if(sent===null || (selected.attached!==null && Date.parse(selected.attached)>=sent))return false;
+  const seen=await readSeen(userHome,pairId,selected.role);
+  return !(seen?.waitingSince!=null && seen.waitingSince>=sent && ports.now()-seen.at<=NATIVE_LISTENING_MS);
+ };
+ const needsWake=async(selected:PairMember)=>selected.route==='native' && ((selected.start==='resume'
   ?!selected.attached || Date.parse(selected.attached)<=Date.parse(pair.createdAt)
-  :questions && selected.part==='answerer' && selected.attached===null && memberId(selected)!==null);
+  :questions && selected.part==='answerer' && selected.attached===null && memberId(selected)!==null) || await endedTurn(selected));
  /** What must hold right before a member of a question pair gets its turn. */
  const checkReader=async(selected:PairMember)=>{
   if(!questions)return;
@@ -1057,6 +1070,10 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   if(attention?.code!==code || attention.role!==role || attention.dispatchId!==dispatchId)
    await save({attention:{code,role,...(dispatchId?{dispatchId}:{})}});
  };
+ const attentionAfterWake=(role:string)=>{
+  const {attention}=pair;
+  return attention?.code==='wake_member' && attention.role===role && endsNativeTurn(pair,role)?null:attention;
+ };
  const prepareMember=async(selected:PairMember)=>{
   await assertOwner();
   const result=await ports.prepareDispatch({...selected.prepare,role:selected.role,taskId:memberTaskId(pair,selected),
@@ -1072,7 +1089,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    await changeMember(selected.role,{attached:null});
    selected=member(selected.role);
   }
-  if(needsWake(selected)){
+  if(await needsWake(selected)){
    await requestAttach('wake_member',selected.role);
    return false;
   }
@@ -1798,7 +1815,7 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
    // Explicit re-verification after a pause has no input message for the new sequence.
    if(!await prepTarget(member())){await ports.sleep(1000);return;}
    const next=current.next==='verify'?(await prepareChecks(current)).turn:current;
-   await save({turn:{...next,step:'hand'}});
+   await save({turn:{...next,step:'hand'},attention:attentionAfterWake(next.actor)});
    return;
   }
   const message=await requireMessage();
@@ -1830,6 +1847,13 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  const hand=async()=>{
   let current=turn();
   const selected=member();
+  // A resume can hand the turn over without the prepare step.
+  if(await endedTurn(selected)){
+   await markPause();
+   await requestAttach('wake_member',selected.role);
+   await ports.sleep(1000);
+   return;
+  }
   if(current.next==='verify' && current.segment===null){
    current=(await prepareChecks(current)).turn;
    await save({turn:current});
@@ -1847,8 +1871,9 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
   if(selected.route==='native'){
    const now=ports.now();
-   await step({...files,step:'wait',status:'active',startedAt:at(now),
-    deadlineAt:untimed(selected)?null:at(now+(ROLE_TIMEOUT_MINUTES[selected.role as keyof typeof ROLE_TIMEOUT_MINUTES]??60)*60000)});
+   await save({turn:{...turn(),...files,step:'wait',status:'active',startedAt:at(now),
+    deadlineAt:untimed(selected)?null:at(now+(ROLE_TIMEOUT_MINUTES[selected.role as keyof typeof ROLE_TIMEOUT_MINUTES]??60)*60000)},
+    attention:attentionAfterWake(selected.role)});
    return;
   }
   const lease=await leaseOf(selected);

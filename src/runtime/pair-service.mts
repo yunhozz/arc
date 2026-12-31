@@ -9,7 +9,7 @@ import {validateCooperativeState} from './cooperative-schema.mjs';
 import {resolveConfigHome} from './local-cli.mjs';
 import {runtimeRegistryOf} from './platform-registry.mjs';
 import {
- SEVERITIES,assignedFindings,composeTurnBrief,fixRoundsUsed,isFinalStage,isReviewer,messageProblems,openQuestionIds,questionTurnScope,recipientOf,requestedChecks,
+ SEVERITIES,assignedFindings,composeTurnBrief,endsNativeTurn,fixRoundsUsed,isFinalStage,isReviewer,lastMessageAt,messageProblems,openQuestionIds,questionTurnScope,recipientOf,requestedChecks,
  reviewDiffPath,reviewTargets,secretFree,startPairRelay,turnFinalScope,turnFindingIds,turnMessage
 } from './pair-relay.mjs';
 import {
@@ -530,7 +530,8 @@ export async function sendPairMessage({userHome,env,input}:ToolRequest,deps:Pair
  if(Buffer.byteLength(JSON.stringify(body)??'')>32768)return toolError('message_too_large',[problem('body','at most 32768 bytes')]);
  try{secretFree(pair,body);}catch{return toolError('secret_detected');}
  const previous=integer(seq,1,Number.MAX_SAFE_INTEGER)?await readMessage(userHome,pair.pairId,seq):null;
- const sendResult=(duplicate:boolean)=>({accepted:true,seq,duplicate,next:kind==='escalate'||kind==='submitted'?'end':'wait'});
+ const next=kind==='escalate'||kind==='submitted'?'end':endsNativeTurn(pair,role)?'end_turn':'wait';
+ const sendResult=(duplicate:boolean)=>({accepted:true,seq,duplicate,next});
  if(previous&&previous.from===role){
   if(previous.kind!==kind||!isDeepStrictEqual(previous.body,body))return toolError('turn_already_sent');
   await revive(userHome,pair,deps).catch(()=>{});
@@ -627,7 +628,9 @@ export async function waitPairTurn({userHome,env,input}:ToolRequest,deps:PairDep
    const policy:RoutingPolicy=deps.policy??DEFAULT_POLICY;
    const own=pair.members.find(member=>member.role===role)!;
    // In a question pair an attach after an expired wait or an absence starts a new wait.
-   const since=Math.max(seen?.waitingSince??now(),isQuestionKind(pair.kind)&&own.attached?Date.parse(own.attached):0);
+   let since=Math.max(seen?.waitingSince??now(),isQuestionKind(pair.kind)&&own.attached?Date.parse(own.attached):0);
+   // A native role can send without receiving your_turn, leaving the previous wait in seen.
+   if(seen?.waitingSince!=null && endsNativeTurn(pair,role) && since<(await lastMessageAt(userHome,pair,role)??0))since=now();
    // A drafter may work without a time limit, and the relay counts on the longest wait of its answerers.
    const partnerMs=own.part==='answerer'?Infinity:Math.max(...pair.members.filter(member=>member!==own).map(member=>policy.roleTimeoutMinutes[member.role]??60))*60000;
    const expires=since+Math.min(partnerMs+PAIR_WAIT_GRACE_MS,3900000);

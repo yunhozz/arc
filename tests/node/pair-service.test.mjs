@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {appendMessage, claimGeneration, createPairRecord, createPairToken, listPairs, markSeen, readMessage, readPairRecord, writePairRecord, writeRelayHeartbeat} from '../../lib/runtime/pair-store.mjs';
+import {appendMessage, claimGeneration, createPairRecord, createPairToken, listPairs, markSeen, readMessage, readPairRecord, readSeen, writePairRecord, writeRelayHeartbeat} from '../../lib/runtime/pair-store.mjs';
 import {controlPair, openPair, pairInputProblems, pairStatus, sendPairMessage, waitPairTurn} from '../../lib/runtime/pair-service.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {composeTurnBrief} from '../../lib/runtime/pair-relay.mjs';
@@ -414,6 +414,36 @@ test('control rejects unsafe resume options and reserved request suffixes',async
 
 const statusContext=userHome=>({cwd:'/repo',workflowId:'wf-1',userHome});
 const sendWork=f=>f.call(sendPairMessage,{token:f.tokens.fixer,seq:1,kind:'work_done',body:work});
+
+test('only a native role of a Codex fix pair is told to end its turn',async t=>{
+ const codex={host:{platform:'codex',executionEnvironment:'codex-cli'}};
+ for(const [over,expected] of [[codex,'end_turn'],[{},'wait']]){
+  const f=await nativePair(t,over);
+  assert.deepEqual(await sendWork(f),{accepted:true,seq:1,duplicate:false,next:expected});
+  assert.deepEqual(await sendWork(f),{accepted:true,seq:1,duplicate:true,next:expected});
+ }
+ const stop=await nativePair(t,codex);
+ assert.equal((await stop.call(sendPairMessage,{token:stop.tokens.fixer,seq:1,kind:'escalate',body:{reason:'scope_expansion',detail:'d',refs:[]}})).next,'end');
+ const {endsNativeTurn}=await import('../../lib/runtime/pair-relay.mjs');
+ const pair=pairRecord({...codex,members:[member('arc_implementer',{route:'native'}),member('arc_tester')]});
+ assert.deepEqual([endsNativeTurn(pair,'arc_implementer'),endsNativeTurn(pair,'arc_tester'),endsNativeTurn({...pair,kind:'draft-questions'},'arc_implementer')],[true,false,false]);
+});
+
+test('a Codex native role starts a new wait after sending without receiving your_turn',async t=>{
+ const before=pairRecord().turn;
+ const f=await nativePair(t,{host:{platform:'codex',executionEnvironment:'codex-cli'},
+  turn:{...before,status:'starting',step:'hand'}});
+ const role='arc_implementer',wait=()=>f.call(waitPairTurn,{tokens:[f.tokens.fixer],waitMs:0});
+ assert.equal((await wait()).status,'waiting');
+ assert.equal((await readSeen(f.userHome,PAIR_ID,role)).waitingSince,f.deps.now());
+ f.advance(60000);
+ await writeRelayHeartbeat(f.userHome,PAIR_ID,{generation:1,at:f.deps.now()});
+ assert.equal((await sendWork(f)).next,'end_turn');
+ f.advance(1000);
+ assert.equal((await wait()).status,'waiting');
+ assert.equal((await readSeen(f.userHome,PAIR_ID,role)).waitingSince,f.deps.now());
+});
+
 const readStatus=(f,input={},extra={},context={})=>pairStatus({context:{...statusContext(f.userHome),...context},input},{...f.deps,...extra});
 const restartedPair={relay:{generation:2,restarts:1}};
 async function deadRelayPair(t,over){
