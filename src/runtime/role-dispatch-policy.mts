@@ -12,7 +12,9 @@ export type RoutingPolicy={
 // GK2/GG2 'approval' means a Grok/Gemini host keeps its platform-default sandbox (off), runs in ask mode, and obtains user approval for each runtime command; it is not a verified pass.
 // GK2 evidence: Grok 1.0.89, 2026-11-19, ask mode with the sandbox off.
 // GK1 evidence: Grok 1.0.89, 2026-11-19, writing roles only, with mandatory ProfileApplied verification.
-export const BRIDGE_GATE_RESULTS: Readonly<Record<string,string>> = Object.freeze({G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval'});
+// GW1 (Codex) and GW2 (Claude Implementer and Tester) open the Windows sandbox; only 'pass' releases the hold.
+// GW1 and GW2 evidence: gate G2 on a real PC, 2026-12-31, Windows 11 26H2 build 26300.10251, Codex CLI 0.180.0, Claude Code 2.1.358.
+export const BRIDGE_GATE_RESULTS: Readonly<Record<string,string>> = Object.freeze({G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval', GW1: 'pass', GW2: 'pass'});
 export const HOST_SANDBOX_GATES: Readonly<Record<string,string>> = Object.freeze({grok: 'GK2', gemini: 'GG2'});
 export const HOST_GATE_ALLOWED = Object.freeze(['pass', 'approval']);
 
@@ -22,6 +24,10 @@ export const CODEX_PROFILE_ARGS_FORM = 'B';
 export const CODEX_PROFILE_SANDBOX_TYPE = 'workspace-write';
 // Codex 0.170.0, 2026-11-24, MI-3
 export const CODEX_PROFILE_GIT_ENTRIES = false;
+// Codex 0.180.0, 2026-12-29, Windows 11 25H2 26200.9457, G1-6: sandbox types recorded in turn_context
+export const CODEX_WINDOWS_SANDBOX_TYPES = Object.freeze({readOnly: 'read-only', profile: 'workspace-write'});
+// Codex 0.180.0, 2026-12-29, Windows 11 25H2 26200.9457, G1-7: profile "none" entries deny reads
+export const CODEX_WINDOWS_DENY_CREDENTIALS: boolean = true;
 
 function deepFreeze<T extends object>(value:T):Readonly<T> {
   for (const nested of Object.values(value)) {
@@ -98,6 +104,10 @@ export const RELEASE_CONDITIONS: Readonly<Record<string,string>> = Object.freeze
   cli_unsupported_launcher: 'Install the target platform CLI with a supported executable or npm launcher.',
   command_line_too_long: 'Shorten the command arguments or use shorter paths, then try again.',
   platform_sandbox_unmeasured: 'Route this role to a native platform or use Standalone.',
+  windows_sandbox_unsupported: 'This Windows version does not provide the sandbox that Mixed delegation needs. Update to Windows 11 24H2 build 26100.9278 or later, or 25H2 build 26200.9278 or later. Otherwise route this role to a native platform or use Standalone.',
+  windows_sandbox_check_failed: 'The sandbox check on this PC did not confirm the required isolation, so the role was not started. Update to Windows 11 24H2 build 26100.9278 or later, or 25H2 build 26200.9278 or later, and update the Codex CLI, then try again. Otherwise route this role to a native platform or use Standalone.',
+  sandbox_cli_required: 'On Windows, Claude Implementer and Tester run commands inside the Codex CLI sandbox. Install the Codex CLI so that it is found on PATH. Signing in to Codex is not required.',
+  cli_version_unsupported: 'Update Claude Code to 2.1.358 or later, then try again.',
   launcher_unavailable: 'Reinstall ARC with the Windows launcher and try again.',
   job_name_conflict: 'Retry the dispatch to create a new Windows Job.',
   scratch_unverified: 'Set TMPDIR (TEMP on Windows) to a local directory owned by the current user, then try again.',
@@ -140,6 +150,10 @@ export const RELEASE_CONDITIONS: Readonly<Record<string,string>> = Object.freeze
   terminal_state_unverified: 'Inspect the supervisor and child process state; the slot stays occupied.',
   model_effort_unverified: 'Provide a trusted observer for the requested model and effort.'
 });
+/** Codes whose user message a Windows sandbox hold carries. */
+export const WINDOWS_SANDBOX_HOLD_CODES: readonly string[] = Object.freeze([
+  'platform_sandbox_unmeasured', 'windows_sandbox_unsupported', 'windows_sandbox_check_failed', 'sandbox_cli_required', 'cli_version_unsupported',
+]);
 export const reason = (code:string) => {
   if (!Object.hasOwn(RELEASE_CONDITIONS, code)) throw Error(`Unknown reason code: ${code}`);
   return {code, releaseCondition: RELEASE_CONDITIONS[code]};

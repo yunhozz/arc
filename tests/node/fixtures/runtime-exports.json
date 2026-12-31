@@ -345,6 +345,7 @@
       "exports": [
         "BRIDGE_PLATFORM_IDS",
         "ROLE_BRIDGE_PERMISSIONS",
+        "WINDOWS_COMMAND_TOOL_GUIDANCE",
         "argsDigest",
         "assertCodexProtection",
         "buildBridgeArgs",
@@ -358,7 +359,10 @@
         "parseCompositeProfile",
         "parseGrok",
         "platformSandboxHold",
-        "renderCodexTable"
+        "renderCodexTable",
+        "windowsSandboxArgs",
+        "windowsSandboxRequest",
+        "withoutBash"
       ],
       "standalone": "ok"
     },
@@ -385,6 +389,8 @@
         "CODEX_PROFILE_ARGS_FORM",
         "CODEX_PROFILE_GIT_ENTRIES",
         "CODEX_PROFILE_SANDBOX_TYPE",
+        "CODEX_WINDOWS_DENY_CREDENTIALS",
+        "CODEX_WINDOWS_SANDBOX_TYPES",
         "DEFAULT_POLICY",
         "DESCENDANT_LIMIT",
         "DESCENDANT_SAMPLE_MS",
@@ -402,6 +408,7 @@
         "ROLE_TIMEOUT_MINUTES",
         "STALE_RESERVED_MS",
         "SUPERVISOR_LOST_MS",
+        "WINDOWS_SANDBOX_HOLD_CODES",
         "bridgeGateReasons",
         "capabilityReasons",
         "effectiveClaudeSandboxSettings",
@@ -516,6 +523,7 @@
         "routingStatus",
         "uiSkillsRequest",
         "versionOf",
+        "windowsSandboxFailure",
         "withRoutingLock"
       ],
       "standalone": "ok"
@@ -525,12 +533,14 @@
         "SUPERVISOR_IMPLEMENTATIONS",
         "SUPERVISOR_PLATFORM_IDS",
         "artifactDirectory",
+        "bridgeChildEnvironment",
         "buildBridgeInvocation",
         "createDescendantTracker",
         "descendantRecord",
         "geminiPolicyFile",
         "grokPromptFile",
         "parseProcessTable",
+        "prepareCommandTool",
         "processAlive",
         "processStartTime",
         "readJobRecord",
@@ -693,6 +703,27 @@
         "invalidateAffectedEvidence",
         "readCooperativeChanges",
         "taskFingerprint"
+      ],
+      "standalone": "ok"
+    },
+    "sandbox-command-server.mjs": {
+      "exports": [
+        "COMMAND_SERVER_NAME",
+        "COMMAND_TOOL_NAME",
+        "decodeOutput",
+        "innerCommand",
+        "readCommandPolicy",
+        "startCommandServer"
+      ],
+      "standalone": "ok"
+    },
+    "windows-sandbox.mjs": {
+      "exports": [
+        "WINDOWS_SANDBOX_CHECK_MS",
+        "WINDOWS_SANDBOX_RUN_MS",
+        "checkWindowsSandbox",
+        "runWindowsSandboxCommand",
+        "sandboxEnvironment"
       ],
       "standalone": "ok"
     }

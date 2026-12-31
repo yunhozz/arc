@@ -63,14 +63,14 @@ test('toolchain default defaultEnvPresetCandidates filters excluded and gated pr
   const expected = ['bundler', 'cargo', 'deno', 'go', 'gradle', 'maven', 'pnpm', 'poetry', 'uv'];
   const policy = {toolAccessGates: {...TOOL_ACCESS_GATES, 'env.go': {codex: 'held', claude: 'held'}}};
   for (const platform of ['codex', 'claude']) {
-    assert.deepEqual(defaultEnvPresetCandidates({platform, markers}), expected);
-    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, policy}),
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, hostOs: 'darwin'}), expected);
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, policy, hostOs: 'darwin'}),
       ['bundler', 'cargo', 'deno', 'gradle', 'maven', 'pnpm', 'poetry', 'uv']);
   }
   for (const platform of ['grok', 'gemini']) {
-    assert.deepEqual(defaultEnvPresetCandidates({platform, markers}), []);
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, hostOs: 'darwin'}), []);
   }
-  assert.deepEqual(defaultEnvPresetCandidates({platform: 'codex', markers: []}), []);
+  assert.deepEqual(defaultEnvPresetCandidates({platform: 'codex', markers: [], hostOs: 'darwin'}), []);
 });
 
 test('toolchain default DEFAULT_EXCLUDED_ENV_PRESETS is frozen dotnet only', async () => {
@@ -96,6 +96,7 @@ test('toolchain default suggestion over a preset-bearing base leaves only dotnet
     platform: 'codex',
     baseAccess: {...DEFAULT_TOOL_ACCESS, envPresets: ['go', 'uv']},
     markers: [{path: 'go.mod', envPreset: 'go'}, {path: 'uv.lock', envPreset: 'uv'}, {path: 'App.csproj', envPreset: 'dotnet'}],
+    hostOs: 'darwin',
   });
   assert.deepEqual(suggestion.missingEnvPresets, ['dotnet']);
   assert.deepEqual(suggestion.toolAccess.envPresets, ['dotnet', 'go', 'uv']);
@@ -164,7 +165,7 @@ test('gate states map to reasons', async () => {
   const pass = {codex: 'pass'};
   const gates = {'scratch': pass, 'env.base': pass, 'env.caches': pass, 'codexProfile': pass, 'unixSockets.scratch': pass};
   const reasons = (toolAccessGates, network = 'full') => toolAccessReasons({
-    platform: 'codex', role: tester, route: 'bridge', toolAccess: request({network}), policy: {toolAccessGates},
+    platform: 'codex', role: tester, route: 'bridge', toolAccess: request({network}), policy: {toolAccessGates}, hostOs: 'darwin',
   });
   assert.deepEqual(reasons({...gates, 'network.full': pass}), {reasons: [], conditions: []});
   for (const toolAccessGates of [gates, {...gates, 'network.full': {codex: 'held'}}]) {
@@ -178,7 +179,7 @@ test('gate states map to reasons', async () => {
 test('initial gates hold full on every platform and any toolAccess on grok and gemini', async () => {
   const {toolAccessReasons} = await toolAccess();
   for (const [platform, network] of [['codex', 'full'], ['claude', 'full'], ['grok', null], ['gemini', null]]) {
-    assert.deepEqual(toolAccessReasons({platform, role: tester, route: 'bridge', toolAccess: request({network})}),
+    assert.deepEqual(toolAccessReasons({platform, role: tester, route: 'bridge', toolAccess: request({network}), hostOs: 'darwin'}),
       {reasons: ['permission_scope_unverified'], conditions: []}, platform);
   }
 });
@@ -265,7 +266,7 @@ test('always-on grants apply only where scratch and env.base/env.caches pass', a
   for (const platform of ['grok', 'gemini']) assert.equal(effectiveGrants(platform, tester, null), null);
   for (const platform of ['codex', 'claude']) {
     assert.equal(effectiveGrants(platform, 'arc_scouter', null), null);
-    const grants = effectiveGrants(platform, tester, null);
+    const grants = effectiveGrants(platform, tester, null, 'darwin');
     assert.deepEqual(grants.envPresets, ['base', 'caches']);
     assert.deepEqual(grants.mechanisms, ['scratch', 'env.base', 'env.caches']);
     assert.equal(await toolAccessPreflight({platform, role: tester, grants}), null);
@@ -275,7 +276,7 @@ test('always-on grants apply only where scratch and env.base/env.caches pass', a
 test('Claude domains stays conditional with the measured read denials', async () => {
   const {toolAccessReasons} = await toolAccess();
   assert.deepEqual(toolAccessReasons({platform: 'claude', role: tester, route: 'bridge',
-    toolAccess: request({network: 'domains', domains: ['example.com']})}), {
+    toolAccess: request({network: 'domains', domains: ['example.com']}), hostOs: 'darwin'}), {
     reasons: [], conditions: [{mechanism: 'network.domains',
       condition: 'tools that ignore the network proxy (for example npm) fail (B2); Read tool denial verified by MI-7, directory denyRead by MI-9'}],
   });
@@ -464,7 +465,7 @@ test('optional shim ids are exported and separate from required', async () => {
   for (const ids of Object.values(OPTIONAL_SHIM_HOST_PATH_IDS)) assert.ok(Object.isFrozen(ids));
 });
 
-test('hostPathPreflight skips absent optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight skips absent optional host paths', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
   t.after(() => removeTree(userHome));
@@ -472,7 +473,7 @@ test('hostPathPreflight skips absent optional host paths', {skip: process.platfo
     homes: {}, env: {}, worktree: '/repo', io: fs}), null);
 });
 
-test('hostPathPreflight applies rules to present optional host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight applies rules to present optional host paths', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const userHome = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-optional-host-')));
   t.after(() => removeTree(userHome));
@@ -536,21 +537,21 @@ test('held preset gate is permission_scope_unverified', async () => {
   for (const [platform, id] of [['codex', 'maven'], ['claude', 'go']]) {
     const toolAccessGates = {...TOOL_ACCESS_GATES, [`env.${id}`]: {[platform]: 'held'}};
     assert.deepEqual(toolAccessReasons({platform, role: tester, route: 'bridge',
-      toolAccess: request({envPresets: [id]}), policy: {toolAccessGates}}).reasons, ['permission_scope_unverified']);
+      toolAccess: request({envPresets: [id]}), policy: {toolAccessGates}, hostOs: 'darwin'}).reasons, ['permission_scope_unverified']);
   }
 });
 
 test('codex gradle preset is conditional with spec condition', async () => {
   const {effectiveGrants, toolAccessReasons} = await toolAccess();
   const result = toolAccessReasons({platform: 'codex', role: tester, route: 'bridge',
-    toolAccess: request({network: 'loopback', envPresets: ['gradle']})});
+    toolAccess: request({network: 'loopback', envPresets: ['gradle']}), hostOs: 'darwin'});
   assert.deepEqual(result.reasons, []);
   assert.deepEqual(result.conditions.find(({mechanism}) => mechanism === 'env.gradle'), {
     mechanism: 'env.gradle',
     condition: 'host caches must be pre-warmed (extracted wrapper distribution with its .ok marker, dependencies in the host Gradle caches); run with --offline; host gradle.properties, init.d and init scripts are not applied; Gradle needs network loopback, also with --no-daemon (G1c); scratch gradle.properties sets org.gradle.vfs.watch=false and kotlin.compiler.execution.strategy=in-process (vfs.watch=false suppresses the FSEvents watcher warning; Kotlin JVM plugin builds measured, G1b-K)',
   });
   const access = request({envPresets: ['gradle']});
-  assert.deepEqual(toolAccessReasons({platform: 'codex', role: impl, route: 'bridge', toolAccess: access}).reasons, []);
+  assert.deepEqual(toolAccessReasons({platform: 'codex', role: impl, route: 'bridge', toolAccess: access, hostOs: 'darwin'}).reasons, []);
   assert.equal(effectiveGrants('codex', impl, access).network, null);
 });
 
@@ -617,7 +618,7 @@ test('gradle condition reflects G1b-K', async () => {
   }
 });
 
-test('hostPathPreflight rejects each rule violation', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight rejects each rule violation', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-toolchain-')));
   t.after(() => removeTree(root));
@@ -662,7 +663,7 @@ test('hostPathPreflight rejects each rule violation', {skip: process.platform ==
   });
 });
 
-test('hostPathPreflight validates both shim and environment host paths', {skip: process.platform === 'win32' && 'win32 tool access is held (D13/D14) and the host path rule accepts only POSIX path characters; the rule is a conservative hold and is not changed here'}, async t => {
+test('hostPathPreflight validates both shim and environment host paths', {skip: process.platform === 'win32' && 'path notation: the host path rule accepts only POSIX path characters, so every Windows path (drive colon, backslash) is held; the presets that use it are unmeasured on win32'}, async t => {
   const {hostPathPreflight} = await toolAccess();
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'arc-cargo-preflight-')));
   t.after(() => removeTree(root));
@@ -943,7 +944,7 @@ test('suggestToolAccess maps new markers with injected gates', async () => {
   const {markerPreset, suggestToolAccess} = await toolAccess();
   const markers = ['pnpm-lock.yaml', 'poetry.lock', 'uv.lock'].map(path => ({path, envPreset: markerPreset(path)}));
   const policy = {toolAccessGates: {'env.pnpm': {codex: 'conditional'}, 'env.poetry': {codex: 'conditional'}, 'env.uv': {codex: 'conditional'}}};
-  const suggestion = suggestToolAccess({platform: 'codex', markers, policy});
+  const suggestion = suggestToolAccess({platform: 'codex', markers, policy, hostOs: 'darwin'});
   assert.deepEqual(suggestion?.missingEnvPresets, ['pnpm', 'poetry', 'uv']);
   assert.equal(suggestion.toolAccess.network, null);
 });
@@ -954,7 +955,7 @@ const mavenMarker = {path: 'mvnw', envPreset: 'maven'};
 test('suggestToolAccess from empty base raises network for gradle', async () => {
   const {suggestToolAccess} = await toolAccess();
   assert.equal(typeof suggestToolAccess, 'function');
-  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [gradleMarker]}), {
+  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [gradleMarker], hostOs: 'darwin'}), {
     markers: [gradleMarker], missingEnvPresets: ['gradle'],
     toolAccess: request({network: 'loopback', envPresets: ['gradle']}), unavailable: [],
   });
@@ -963,7 +964,7 @@ test('suggestToolAccess from empty base raises network for gradle', async () => 
 test('suggestToolAccess sorts marker paths in code-unit order', async () => {
   const {suggestToolAccess} = await toolAccess();
   const markers = [{path: 'build.gradle', envPreset: 'gradle'}, {path: 'Cargo.toml', envPreset: 'cargo'}];
-  const suggestion = suggestToolAccess({platform: 'codex', markers});
+  const suggestion = suggestToolAccess({platform: 'codex', markers, hostOs: 'darwin'});
   assert.deepEqual(suggestion.markers.map(({path}) => path), ['Cargo.toml', 'build.gradle']);
 });
 
@@ -971,12 +972,12 @@ test('suggestToolAccess filters gated presets into unavailable', async () => {
   const {suggestToolAccess} = await toolAccess();
   const markers = [gradleMarker, mavenMarker];
   const heldMaven = {toolAccessGates: {'env.gradle': {codex: 'conditional'}, 'env.maven': {codex: 'held'}}};
-  const suggestion = suggestToolAccess({platform: 'codex', markers, policy: heldMaven});
+  const suggestion = suggestToolAccess({platform: 'codex', markers, policy: heldMaven, hostOs: 'darwin'});
   assert.deepEqual(suggestion.markers, [gradleMarker, mavenMarker]);
   assert.deepEqual(suggestion.missingEnvPresets, ['gradle']);
   assert.deepEqual(suggestion.unavailable, [{envPreset: 'maven', gate: 'held'}]);
   const policy = {toolAccessGates: {'env.gradle': {codex: 'held'}, 'env.maven': {codex: 'pass'}}};
-  const overridden = suggestToolAccess({platform: 'codex', markers, policy});
+  const overridden = suggestToolAccess({platform: 'codex', markers, policy, hostOs: 'darwin'});
   assert.deepEqual(overridden.missingEnvPresets, ['maven']);
   assert.deepEqual(overridden.unavailable, [{envPreset: 'gradle', gate: 'held'}]);
 });
@@ -984,7 +985,7 @@ test('suggestToolAccess filters gated presets into unavailable', async () => {
 test('suggestToolAccess keeps explicit base and sorts presets', async () => {
   const {suggestToolAccess} = await toolAccess();
   const baseAccess = request({network: 'domains', domains: ['example.com'], envPresets: ['ci']});
-  const suggestion = suggestToolAccess({platform: 'codex', baseAccess, markers: [gradleMarker]});
+  const suggestion = suggestToolAccess({platform: 'codex', baseAccess, markers: [gradleMarker], hostOs: 'darwin'});
   assert.deepEqual(suggestion.toolAccess, {...baseAccess, envPresets: ['ci', 'gradle']});
   assert.deepEqual(baseAccess.envPresets, ['ci']);
 });
@@ -992,7 +993,7 @@ test('suggestToolAccess keeps explicit base and sorts presets', async () => {
 test('suggestToolAccess with DEFAULT_TOOL_ACCESS base', async () => {
   const {suggestToolAccess, DEFAULT_TOOL_ACCESS} = await toolAccess();
   assert.ok(DEFAULT_TOOL_ACCESS);
-  const suggestion = suggestToolAccess({platform: 'codex', baseAccess: DEFAULT_TOOL_ACCESS, markers: [gradleMarker]});
+  const suggestion = suggestToolAccess({platform: 'codex', baseAccess: DEFAULT_TOOL_ACCESS, markers: [gradleMarker], hostOs: 'darwin'});
   assert.deepEqual(suggestion.toolAccess, request({network: 'loopback', envPresets: ['gradle']}));
 });
 
@@ -1000,14 +1001,14 @@ test('suggestToolAccess returns null when nothing missing or unavailable', async
   const {suggestToolAccess} = await toolAccess();
   const baseAccess = request({network: 'loopback', envPresets: ['gradle']});
   for (const markers of [[], [gradleMarker]]) {
-    assert.equal(suggestToolAccess({platform: 'codex', baseAccess, markers}), null);
+    assert.equal(suggestToolAccess({platform: 'codex', baseAccess, markers, hostOs: 'darwin'}), null);
   }
 });
 
 test('suggestion toolAccess null when only unavailable', async () => {
   const {suggestToolAccess} = await toolAccess();
   const policy = {toolAccessGates: {'env.maven': {codex: 'held'}}};
-  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [mavenMarker], policy}), {
+  assert.deepEqual(suggestToolAccess({platform: 'codex', markers: [mavenMarker], policy, hostOs: 'darwin'}), {
     markers: [mavenMarker], missingEnvPresets: [], toolAccess: null, unavailable: [{envPreset: 'maven', gate: 'held'}],
   });
 });
@@ -1027,6 +1028,103 @@ test('T6-win32-scratch-paths: native scratch and Codex scratchRoot sit under the
   assert.equal(build({hostPlatform: 'darwin'}).scratch, '/private/tmp/arc-bridge-12345678');
   assert.throws(() => build({hostPlatform: 'win32', temp: winInject({owned: () => false})}), {reasonCode: 'scratch_unverified'});
   assert.throws(() => nativeScratchFor(dispatchId, 'win32', winInject({tmpdir: () => '\\\\srv\\share'})), {reasonCode: 'scratch_unverified'});
+});
+
+const windowsMechanisms = ['scratch', 'env.base', 'env.caches', 'env.ci', 'env.daemon-off', 'env.polling',
+  'network.loopback', 'unixSockets.scratch', 'codexProfile'];
+const unverified = {reasons: ['permission_scope_unverified'], conditions: []};
+
+test('windows tool access keeps only the measured mechanisms', async t => {
+  const {effectiveGrants, toolAccessReasons, TOOL_ACCESS_GATES, TOOL_PATHS, TOOL_UNIX_SOCKETS} = await toolAccess();
+  const measured = request({network: 'loopback', envPresets: ['ci', 'daemon-off', 'polling']});
+  assert.deepEqual(new Set(effectiveGrants('codex', tester, measured, 'win32').mechanisms), new Set(windowsMechanisms));
+  // The path and socket registries are empty, so one fixture ID is accepted in each to reach their mechanisms.
+  const hasOwn = Object.hasOwn;
+  t.mock.method(Object, 'hasOwn', (object, key) =>
+    ([TOOL_PATHS, TOOL_UNIX_SOCKETS].includes(object) && key === 'fixture') || hasOwn(object, key));
+  const allPass = {toolAccessGates: Object.fromEntries(Object.keys(TOOL_ACCESS_GATES).map(id => [id, {codex: 'pass', claude: 'pass'}]))};
+  for (const platform of ['codex', 'claude']) {
+    const evaluate = (access, hostOs, policy) => toolAccessReasons({platform, role: tester, route: 'bridge', toolAccess: access, policy, hostOs});
+    assert.deepEqual(evaluate(measured, 'win32').reasons, [], platform);
+    assert.deepEqual(evaluate(measured, 'win32'), evaluate(measured, 'darwin'), platform);
+    for (const access of [
+      request({network: 'domains', domains: ['example.com']}), request({network: 'full'}),
+      ...measuredToolchains.map(({id}) => request({envPresets: [id]})),
+      request({paths: ['fixture']}), request({unixSockets: ['fixture']}),
+    ]) {
+      const label = `${platform} ${JSON.stringify(access)}`;
+      assert.deepEqual(evaluate(access, 'win32'), unverified, label);
+      assert.deepEqual(evaluate(access, 'darwin', allPass).reasons, [], label);
+      assert.deepEqual(evaluate(access, 'win32', allPass), unverified, `${label} with injected gates`);
+    }
+  }
+});
+
+test('windows default presets exclude unmeasured toolchains', async () => {
+  const {DEFAULT_TOOL_ACCESS, defaultEnvPresetCandidates, suggestToolAccess} = await toolAccess();
+  const markers = [{path: 'go.mod', envPreset: 'go'}, {path: 'gradlew', envPreset: 'gradle'}];
+  for (const platform of ['codex', 'claude']) {
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, hostOs: 'win32'}), [], platform);
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, hostOs: 'darwin'}), ['go', 'gradle'], platform);
+    assert.deepEqual(suggestToolAccess({platform, baseAccess: DEFAULT_TOOL_ACCESS, markers, hostOs: 'win32'}), {
+      markers, missingEnvPresets: [], toolAccess: null,
+      unavailable: [{envPreset: 'go', gate: 'unmeasured'}, {envPreset: 'gradle', gate: 'unmeasured'}],
+    }, platform);
+  }
+});
+
+test('windows Codex writer always uses the profile mechanism', async () => {
+  const {effectiveGrants} = await toolAccess();
+  for (const role of [impl, tester]) {
+    assert.ok(effectiveGrants('codex', role, null, 'win32').mechanisms.includes('codexProfile'), role);
+    assert.ok(!effectiveGrants('codex', role, null, 'darwin').mechanisms.includes('codexProfile'), role);
+    assert.ok(!effectiveGrants('claude', role, null, 'win32').mechanisms.includes('codexProfile'), role);
+  }
+});
+
+test('windows tool context points TEMP and TMP at the scratch', async () => {
+  const {buildToolContext} = await toolAccess();
+  for (const platform of ['codex', 'claude']) {
+    const build = extra => buildToolContext({
+      platform, role: tester, dispatchId: '12345678-abcd-1234-abcd-123456789abc', toolAccess: request(), uid: 'S-1-5-21-1',
+      userHome: 'C:\\Users\\u', homes: {codex: 'C:\\Users\\u\\.codex'}, worktree: 'C:\\w', ...extra,
+    });
+    const windows = build({hostPlatform: 'win32', temp: winInject()}), darwin = build({hostPlatform: 'darwin'});
+    const env = Object.fromEntries(windows.env), names = windows.env.map(([name]) => name);
+    assert.equal(env.TEMP, windows.scratch, platform);
+    assert.equal(env.TMP, windows.scratch, platform);
+    assert.deepEqual(names, [...names].sort(), platform);
+    assert.deepEqual(darwin.env.map(([name]) => name), names.filter(name => name !== 'TEMP' && name !== 'TMP'), platform);
+    // Codex always runs under the profile on Windows, so the context reports it in the grants and the conditions.
+    for (const [context, expected] of [[windows, platform === 'codex'], [darwin, false]]) {
+      assert.equal(context.grants.mechanisms.includes('codexProfile'), expected, platform);
+      assert.equal(context.conditions.some(({mechanism}) => mechanism === 'codexProfile'), expected, platform);
+    }
+  }
+});
+
+test('windows filter leaves services and native requests alone', async () => {
+  const {defaultEnvPresetCandidates, toolAccessReasons} = await toolAccess();
+  const both = value => {
+    const [windows, darwin] = ['win32', 'darwin'].map(hostOs => toolAccessReasons({role: tester, ...value, hostOs}));
+    assert.deepEqual(windows, darwin, JSON.stringify(value));
+    return windows;
+  };
+  for (const platform of ['codex', 'claude']) {
+    for (const service of ['browser-cdp', chromium]) {
+      assert.deepEqual(both({platform, route: 'bridge', toolAccess: request({services: [service]})}).reasons, []);
+    }
+    assert.deepEqual(both({platform, route: 'bridge', toolAccess: request({services: ['browser-playwright-firefox']})}), unverified);
+    assert.deepEqual(both({platform, route: 'native', toolAccess: request({services: [chromium]})}).reasons, []);
+    assert.deepEqual(both({platform, route: 'native', toolAccess: request()}), unverified);
+  }
+  // Platforms without a Windows list keep their own gates, including injected ones.
+  const markers = [{path: 'go.mod', envPreset: 'go'}];
+  for (const platform of ['gemini', 'grok']) {
+    assert.deepEqual(both({platform, route: 'bridge', toolAccess: request()}), unverified);
+    assert.deepEqual(defaultEnvPresetCandidates({platform, markers, hostOs: 'win32',
+      policy: {toolAccessGates: {'env.go': {[platform]: 'pass'}}}}), ['go']);
+  }
 });
 
 test('T6-posix-unchanged: darwin scratch strings are the same as before', async () => {
@@ -1066,11 +1164,28 @@ test('claude scratchParent on linux uses arcTempRoot', async () => {
   assert.equal(linux.scratch, '/t/real/claude-501/arc-bridge-12345678');
   assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchParent({uid: 501, platform: 'linux', temp: linuxTemp()}), '/t/real/claude-501');
   assert.throws(() => build('linux', linuxTemp({isDirectory: () => false})), {reasonCode: 'scratch_unverified'});
-  for (const platform of ['darwin', 'win32']) {
-    const context = build(platform);
-    assert.equal(context.parent, '/private/tmp/claude-501', platform);
-    assert.equal(context.scratch, '/private/tmp/claude-501/arc-bridge-12345678', platform);
-  }
+  const darwin = build('darwin');
+  assert.equal(darwin.parent, '/private/tmp/claude-501');
+  assert.equal(darwin.scratch, '/private/tmp/claude-501/arc-bridge-12345678');
+});
+
+test('win32 Claude scratch sits under the ARC temp root', async () => {
+  const {buildToolContext, TOOL_ACCESS_ADAPTERS} = await toolAccess();
+  const build = (hostPlatform, temp) => buildToolContext({
+    platform: 'claude', role: tester, dispatchId: '12345678-abcd-1234-abcd-123456789abc', toolAccess: request(), uid: 501, hostPlatform, temp,
+    userHome: 'C:\\Users\\u', homes: {claude: 'C:\\Users\\u\\.claude'}, worktree: 'C:\\w',
+  });
+  const windows = build('win32', winInject());
+  assert.equal(windows.scratch, `${winTemp}\\arc-bridge-12345678`);
+  assert.equal(windows.parent, null);
+  assert.throws(() => build('win32', winInject({owned: () => false})), {reasonCode: 'scratch_unverified'});
+  await withProcessPlatform('win32', () => {
+    assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchRoot({id8: '12345678', uid: 'S-1', temp: winInject()}), windows.scratch);
+    assert.equal(TOOL_ACCESS_ADAPTERS.claude.scratchParent({uid: 'S-1', temp: winInject()}), null);
+  });
+  assert.equal(build('darwin').scratch, '/private/tmp/claude-501/arc-bridge-12345678');
+  assert.equal(build('darwin').parent, '/private/tmp/claude-501');
+  assert.equal(build('linux', linuxTemp()).scratch, '/t/real/claude-501/arc-bridge-12345678');
 });
 
 test('T6-win32-scratch-paths: createScratch and removeScratch work in the real Windows Temp',

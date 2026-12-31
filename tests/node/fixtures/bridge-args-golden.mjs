@@ -21,7 +21,8 @@ export function* bridgeArgsCases() {
       for (const resume of [false, true]) {
         const key = `${platform}/${role}/${resume ? 'resume' : 'new'}`;
         const inputs = {
-          role, profile, worktree: '/w', resultPath: '/r/result.md', policyFile: '/p/policy.toml',
+          // The golden JSON records the macOS arguments, so every OS builds those.
+          hostOs: 'darwin', role, profile, worktree: '/w', resultPath: '/r/result.md', policyFile: '/p/policy.toml',
           promptFile: '/r/prompt.md', sandboxProfile: 'arc-bridge-0123abcd',
           sessionId: platform === 'claude' && !resume ? null : sessionId,
           threadId: resume ? 'thread-1' : null, resume,

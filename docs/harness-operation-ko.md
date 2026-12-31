@@ -421,7 +421,7 @@ Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성
 
 | 계약 | 결과와 운영 영향 | 게이트 |
 | --- | --- | --- |
-| Claude 쓰기 역할 | 기록된 샌드박스를 사용하고 `.git` 쓰기를 거부합니다. 안전하지 않거나 읽을 수 없는 프로젝트 설정은 `permission_scope_unverified`로 보류됩니다. 실측 증거는 macOS의 Claude 2.1.327입니다. | G1 `pass` |
+| Claude 쓰기 역할 | 기록된 샌드박스를 사용하고 `.git` 쓰기를 거부합니다. 안전하지 않거나 읽을 수 없는 프로젝트 설정은 `permission_scope_unverified`로 보류됩니다. 실측 증거는 macOS의 Claude 2.1.327입니다. Windows에서는 이 역할에 내장 셸이 없습니다. 명령은 ARC 명령 도구를 통해 Codex CLI 샌드박스 안에서 실행하며, Codex CLI와 Claude Code 2.1.358 이상이 필요합니다. | G1 `pass` |
 | Codex 하위 생성 | 하위 에이전트 생성이 감지된 rollout은 `delegation_observed`로 실패합니다. | G3 `pass` |
 | Codex 경로 | G4가 실패하면 `permission_scope_unverified`로 보류됩니다. | G4 `pass` |
 | Gemini 역할 | Implementer와 Tester는 `permission_scope_unverified`로 보류됩니다. 읽기 역할은 계속 지원됩니다. | GG1 `fail` |
@@ -430,7 +430,35 @@ Architect가 설계와 첫 완성 spec을 작성합니다. Planner가 첫 완성
 | 대상 홈 확인 | Gemini나 Grok 호스트에서 bridge prepare/run/resume은 대상 홈을 확인합니다. 거부되면 `host_sandbox_blocked`, 홈이 없으면 `activation_unverified`로 보류되고, 정리에 실패하면 `residualPaths`를 보고합니다. 확인 범위는 홈 디렉터리 자체입니다. 이는 게이트 동작이며, Grok 세션에서는 여전히 ARC 워크플로를 실행할 수 없습니다. | — |
 | 하위 가드 | `ARC_BRIDGE_CHILD`는 라우팅 명령을 막습니다. 셸에서 플랫폼 CLI를 실행하는 것은 `delegation_observed` 감지 범위 밖입니다. bridge 자식 세션은 ARC MCP가 꺼진 상태로 시작합니다. | — |
 
-Windows에서는 CLI 샌드박스를 아직 측정하지 않아, 샌드박스에 의존하는 bridge 위임은 `platform_sandbox_unmeasured`로 보류됩니다. Codex와 Grok은 모든 역할, Claude와 Gemini는 Implementer와 Tester가 해당합니다. 안내 문구는 `Delegating this role to <platform> on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.`입니다. 네이티브 역할과 Standalone은 영향이 없습니다.
+Windows에서 CLI 샌드박스에 의존하는 bridge 역할은 최신 Windows 11 빌드에서, 그 PC의 샌드박스 확인을 통과한 뒤에만 시작합니다. Windows 11 24H2 빌드 26100.9278 이상이나 25H2 빌드 26200.9278 이상이 필요합니다. 실측 증거는 Windows 11 26H2 빌드 26300.10251, Codex CLI 0.180.0, Claude Code 2.1.358입니다.
+
+| Windows의 위임 대상 | 역할 | 상태 |
+| --- | --- | --- |
+| Codex | 모든 역할 | 확인을 통과하면 쓸 수 있습니다. |
+| Claude | Implementer, Tester | 확인을 통과하면 쓸 수 있습니다. Codex CLI를 `PATH`에서 찾을 수 있어야 하지만 Codex에 로그인할 필요는 없습니다. Claude Code 2.1.358 이상이 필요합니다. |
+| Claude, Gemini | Scouter, Architect, Planner, Reviewer | CLI 샌드박스에 의존하지 않으므로 이 확인을 하지 않습니다. |
+| Grok | 모든 역할 | `platform_sandbox_unmeasured`로 보류됩니다. |
+| Gemini | Implementer, Tester | `platform_sandbox_unmeasured`로 보류됩니다. |
+
+확인은 `prepare-dispatch`나 `resume`에서 한 번, CLI를 시작하기 직전에 다시 한 번 실행합니다. 한 번에 최대 10초가 걸립니다. 임시 폴더를 만들어 샌드박스 안에서 쓰기, 연결, 읽기를 시도하고 허용된 것만 되는지 확인합니다. 결과가 분명하지 않으면 역할을 시작하지 않습니다.
+
+| Windows의 보류 사유 | 조건 |
+| --- | --- |
+| `windows_sandbox_unsupported` | Windows 빌드가 26100보다 낮습니다. |
+| `windows_sandbox_check_failed` | 확인에서 필요한 격리를 확인하지 못했습니다. 안내 문구에 실패한 항목이 나옵니다. Implementer와 Tester에서는 `PATH`에 worktree 안의 폴더가 있거나 CLI가 worktree 안에 설치된 경우도 해당합니다. |
+| `sandbox_cli_required` | Claude Implementer나 Tester에 필요한 Codex CLI를 찾지 못했습니다. |
+| `cli_version_unsupported` | Claude Implementer나 Tester에서 Claude Code가 2.1.358보다 낮거나 버전을 읽을 수 없습니다. |
+
+보류되는 Grok과 Gemini 역할의 안내 문구는 `Delegating this role to <platform> on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.`입니다. 네이티브 역할과 Standalone은 이 보류들의 영향을 받지 않습니다.
+
+Windows에서 쓸 수 있는 역할에는 다음 한계가 있습니다.
+
+- **읽기**: 명령이 사용자의 홈 폴더를 읽을 수 있습니다. Claude Implementer와 Tester의 명령은 `~/.claude` 같은 CLI 홈 폴더를 읽을 수 없습니다. Codex Implementer와 Tester는 시작할 때 있는 Claude의 `.credentials.json`과 Codex의 `auth.json` 파일을 읽을 수 없습니다. Codex 읽기 전용 역할에는 이 차단이 없습니다. Claude 파일 도구의 전체 읽기 범위는 측정하지 않았으며, 다른 OS와 마찬가지로 샌드박스가 아니라 Claude Code 자체 권한이 이 범위를 제한합니다. 명령이 외부 호스트에 직접 연결할 수는 없지만, 역할이 읽은 출력은 그 역할의 모델로 전달됩니다.
+- **임시 폴더**: Codex 읽기 전용 역할은 샌드박스 전용 임시 폴더에 쓸 수 있습니다. 이 폴더는 명령 하나가 실행되는 동안에만 있고, 명령이 끝나면 지워집니다.
+- **끝에 공백이 있는 `.git ` 경로**: Claude 파일 도구가 이 경로에 쓰지 못하는지는 확인되지 않았습니다. 시도했을 때 도구는 거부했습니다. 실행 뒤의 제어 파일 비교는 그대로 적용됩니다.
+- **`apiKeyHelper`**: 사용자 설정의 `apiKeyHelper`로 로그인하는 경우 Claude Implementer와 Tester가 로그인하지 못할 수 있습니다.
+- **Git Bash**: Git Bash와 다른 msys 프로그램은 샌드박스에서 시작되지 않습니다. `git.exe`는 동작합니다. Bash가 필요한 확인은 호스트에서 실행하세요.
+- **속도**: Claude Implementer와 Tester의 명령은 하나마다 약 0.3초, PowerShell은 약 1초가 더 걸립니다. 큰 `npm install`과 빌드는 측정하지 않았습니다.
 
 Linux에서는 기본 설정 `kernel.apparmor_restrict_unprivileged_userns=1`인 Ubuntu 24.04 CI runner에서 Claude 샌드박스 명령이 실행되지 않았습니다. ARC는 이 설정을 바꾸지 않습니다.
 
@@ -461,8 +489,8 @@ Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 �
 
 | 대상 | 읽기 역할 | Implementer | Tester |
 | --- | --- | --- | --- |
-| Claude | Scouter는 `--allowedTools WebFetch,WebSearch`를 사용합니다. Architect, Planner, Reviewer에는 Bash가 없습니다. | scratch와 기본 preset을 쓰는 D2′ 샌드박스. `Edit(./.git/**)`와 샌드박스 `denyWrite`가 Git을 보호합니다. loopback bind 확인됨. | 같은 기준에 역할과 게이트가 허용하는 도메인·서비스 요청을 더합니다. |
-| Codex | 기존 인자 유지. 웹 조회는 `--search`로 동작합니다. | scratch와 기본 preset을 쓰는 `workspace-write`. 실효 네트워크 접근이나 등록된 경로·소켓이 허용되면 권한 프로필이 적용됩니다. | 같은 기준에 역할과 게이트가 허용하는 도메인·서비스 요청을 더합니다. |
+| Claude | Scouter는 `--allowedTools WebFetch,WebSearch`를 사용합니다. Architect, Planner, Reviewer에는 Bash가 없습니다. | scratch와 기본 preset. macOS와 Linux에서는 D2′ 샌드박스를 적용하고, `Edit(./.git/**)`와 샌드박스 `denyWrite`가 Git을 보호합니다. loopback bind는 macOS에서 확인되었습니다. Windows에서는 내장 셸이 없습니다. 명령은 ARC 명령 도구를 통해 Codex CLI 샌드박스 안에서 실행하며, 이 샌드박스의 프로필은 명령이 `.git`을 읽기만 할 수 있게 합니다. Codex CLI와 Claude Code 2.1.358 이상이 필요합니다. | 같은 기준에 역할과 게이트가 허용하는 도메인·서비스 요청을 더합니다. |
+| Codex | 기존 인자 유지. 웹 조회는 `--search`로 동작합니다. | scratch와 기본 preset을 쓰는 `workspace-write`. 실효 네트워크 접근이나 등록된 경로·소켓이 허용되면 권한 프로필이 적용됩니다. Windows에서는 항상 권한 프로필이 적용됩니다. | 같은 기준에 역할과 게이트가 허용하는 도메인·서비스 요청을 더합니다. |
 | Gemini | 기존 읽기 역할 bridge 유지. | 보류. | 보류. |
 | Grok | 기존 인자 유지. 내장 읽기 전용 모드는 강제를 보장하지 않습니다. | 기존 디스패치별 샌드박스. `toolAccess` 미측정. | Implementer와 동일. |
 
@@ -513,6 +541,7 @@ Orchestrator는 모든 모드에서 bridge Tester를 `prepare-dispatch`하기 �
   - 임시 파일은 `ARC_SCRATCH_DIR`, 보관할 파일은 `ARC_EVIDENCE_DIR`를 사용합니다.
 - 주요 한계:
   - Claude는 현재 사용자 소유의 `/private/tmp/claude-<uid>/arc-bridge-<id8>`, Codex는 `/private/tmp/arc-bridge-<id8>`을 사용합니다.
+  - Windows에서는 둘 다 `<Temp>\arc-bridge-<id8>`을 사용합니다. `<Temp>`는 현재 사용자 소유의 Temp 폴더(`%TEMP%`)입니다.
   - 종료 시 일반 파일과 디렉터리만 산출물의 `evidence/`로 복사합니다(총 64 MiB, 파일당 16 MiB, 256개 항목, 깊이 8).
   - 초과분은 `truncated`로 기록합니다.
   - 정리와 복구는 scratch와 hostDir의 소유자와 dev/ino를 확인하고, 역할 쓰기 범위 밖으로 `rename`한 뒤 다시 확인하고 재귀 삭제합니다.
@@ -651,7 +680,7 @@ Docker 기반 테스트 등 호스트 전용 검사는 Orchestrator가 기존 �
 
 #### 사용자 수준 CLI 권한
 
-Bridge Implementer와 Tester의 권한은 ARC가 부여한 `toolAccess` 범위를 따릅니다. Codex의 `workspace-write` sandbox mode는 일반 실행과 `exec resume`에 `-c sandbox_workspace_write.writable_roots=[]`와 `-c sandbox_workspace_write.network_access=false`를 전달해 사용자 `writable_roots`와 `network_access`를 무효화합니다. Profile mode는 이 두 키를 무시합니다.
+Bridge Implementer와 Tester의 권한은 ARC가 부여한 `toolAccess` 범위를 따릅니다. Codex의 `workspace-write` sandbox mode는 일반 실행과 `exec resume`에 `-c sandbox_workspace_write.writable_roots=[]`와 `-c sandbox_workspace_write.network_access=false`를 전달해 사용자 `writable_roots`와 `network_access`를 무효화합니다. Profile mode는 이 두 키를 무시합니다. Windows에서는 Codex Implementer와 Tester가 항상 profile mode를 씁니다.
 
 Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인정하지 않습니다. ARC는 이 플랫폼에서 사용자 설정으로 추가된 샌드박스 권한을 확인할 수 없습니다. 다음 키가 실제로 있으면 `prepare-dispatch`는 bridge 쓰기 역할 배정을 `permission_scope_unverified`로 보류합니다.
 
@@ -668,6 +697,8 @@ Claude·Grok·Gemini의 사용자 sandbox 설정으로 추가한 권한은 인�
 #### 게이트와 조건
 
 값은 `TOOL_ACCESS_GATES`를 따릅니다. `—`는 그 플랫폼에 정의된 게이트가 없다는 뜻입니다.
+
+Windows에서 bridge 역할에는 아래 Claude와 Codex 값 가운데 `scratch`, `env.base`, `env.caches`, `env.ci`, `env.daemon-off`, `env.polling`, `network.loopback`, `unixSockets.scratch`, `codexProfile`만 적용됩니다. 나머지 메커니즘은 Windows에서 아직 측정하지 않았습니다. 명시해서 요청하면 `permission_scope_unverified`로 보류되고, 자동 기본값에서는 빠집니다. 브라우저 서비스는 Windows에서 [서비스 preflight 보류](#playwright-chromium-설정)에 적힌 사유로 보류됩니다.
 
 | 메커니즘 | Claude | Codex | Gemini | Grok | 조건 |
 |---|---|---|---|---|---|

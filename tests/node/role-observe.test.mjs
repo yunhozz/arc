@@ -158,6 +158,27 @@ test('evaluateClaudeInit detects extra tool, mcp__ tool, wrong permissionMode an
   assert.equal(evaluateClaudeInit({init: null, expected}).reason, null);
 });
 
+test('evaluateClaudeInit accepts only the expected MCP tools', () => {
+  const run = 'mcp__bridge_shell__run', other = 'mcp__other__x';
+  const evaluate = (tools, expectedTools, mcpTools) => evaluateClaudeInit({
+    init: {kind: 'init', sessionId: 's1', model: 'claude-haiku-5-5', tools, permissionMode: 'default'},
+    expected: {tools: expectedTools, permissionMode: 'default', model: 'haiku', ...(mcpTools ? {mcpTools} : {})}
+  });
+  const ok = evaluate(['Read', run], ['Read', run], [run]);
+  assert.equal(ok.reason, null);
+  assert.equal(ok.claims.permissions.level, 'runtime-observed');
+  for (const [label, ...args] of [
+    ['expected MCP tool is missing', ['Read'], ['Read', run], [run]],
+    ['another MCP tool is present', ['Read', run, other], ['Read', run], [run]],
+    ['mcpTools is absent', ['Read', run], ['Read', run], undefined],
+    ['MCP tool is in tools but not in mcpTools', ['Read', run, other], ['Read', run, other], [run]]
+  ]) {
+    const r = evaluate(...args);
+    assert.equal(r.reason, 'permission_scope_mismatch', label);
+    assert.equal(r.claims.permissions.level, 'unverified', label);
+  }
+});
+
 test('transcript effort read returns value or null when absent', async t => {
   const claudeHome = await tempDir(t), sessionId = '334250eb-1ecc-4091-b027-c4dd43ccc2fe';
   assert.equal(await readClaudeTranscriptEffort({claudeHome, sessionId}), null);

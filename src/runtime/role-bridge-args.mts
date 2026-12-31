@@ -1,10 +1,13 @@
 // Pure helpers that turn an installed arc-routing profile into role-specific Claude/Codex CLI arguments. No processes are started here.
 import crypto from 'node:crypto';
+import {realpathSync} from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {GROK_CONTRACT} from './grok-stream.mjs';
 import {GEMINI_CONTRACT} from './gemini-stream.mjs';
 import {getPlatform} from './platform-registry.mjs';
-import {CODEX_PROFILE_ARGS_FORM, CODEX_PROFILE_GIT_ENTRIES, DEFAULT_POLICY, effectiveClaudeSandboxSettings} from './role-dispatch-policy.mjs';
+import {BRIDGE_GATE_RESULTS, CODEX_PROFILE_ARGS_FORM, CODEX_PROFILE_GIT_ENTRIES, DEFAULT_POLICY, RELEASE_CONDITIONS, effectiveClaudeSandboxSettings} from './role-dispatch-policy.mjs';
+import {COMMAND_TOOL_NAME} from './sandbox-command-server.mjs';
 import {TOOL_PATHS, TOOL_UNIX_SOCKETS} from './tool-access.mjs';
 import type {ToolContext, ToolGrants} from './tool-access.mjs';
 import type {RoutingPolicy} from './role-dispatch-policy.mjs';
@@ -16,6 +19,7 @@ type JsonInput=any;
 type Profile={name:string;description:string;model:string;effort:string;tools:string[]|null;instructions:string};
 type BridgeImplementation={parse:(text:string)=>Profile;buildArgs:(options:JsonInput)=>string[]};
 type CodexEntry=[string,string];
+type PathApi=typeof path.win32;
 
 const ROLES = ['arc_scouter', 'arc_architect', 'arc_planner', 'arc_implementer', 'arc_tester', 'arc_reviewer'];
 const deepFreeze = <T extends object>(value:T):Readonly<T> => { for (const child of Object.values(value)) if (child && typeof child === 'object') deepFreeze(child); return Object.freeze(value); };
@@ -44,14 +48,25 @@ export const ROLE_BRIDGE_PERMISSIONS = deepFreeze({
   }
 } as Record<string,Record<string,Dict>>);
 
-export function platformSandboxHold({platform, role, hostOs}:{platform:string;role:string;hostOs:NodeJS.Platform}):null|{reasonCode:'platform_sandbox_unmeasured';message:string} {
+const WINDOWS_SANDBOX_GATES = new Map([['codex', 'GW1'], ['claude', 'GW2']]);
+// The first build with the mxc sandbox. The check before each start decides whether its revision is sufficient.
+const WINDOWS_SANDBOX_MIN_BUILD = 26100;
+
+/** Static Windows hold: the measured gate first, then the OS build. An unreadable release holds. */
+export function platformSandboxHold({platform, role, hostOs, policy = DEFAULT_POLICY, osRelease = os.release()}:{platform:string;role:string;hostOs:NodeJS.Platform;policy?:RoutingPolicy;osRelease?:string}):null|{reasonCode:'platform_sandbox_unmeasured'|'windows_sandbox_unsupported';message:string} {
   if (hostOs !== 'win32') return null;
   const permissions = ROLE_BRIDGE_PERMISSIONS[platform]?.[role];
-  if (permissions?.sandbox === true || typeof permissions?.sandbox === 'string' || typeof permissions?.sandboxMode === 'string') {
+  if (permissions?.sandbox !== true && typeof permissions?.sandbox !== 'string' && typeof permissions?.sandboxMode !== 'string') return null;
+  const gate = WINDOWS_SANDBOX_GATES.get(platform);
+  if (gate === undefined || (policy.gates ?? BRIDGE_GATE_RESULTS)[gate] !== 'pass') {
     return {
       reasonCode: 'platform_sandbox_unmeasured',
       message: `Delegating this role to ${getPlatform(platform)!.label} on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.`,
     };
+  }
+  const build = /^10\.0\.(\d+)$/.exec(osRelease)?.[1];
+  if (build === undefined || Number(build) < WINDOWS_SANDBOX_MIN_BUILD) {
+    return {reasonCode: 'windows_sandbox_unsupported', message: RELEASE_CONDITIONS.windows_sandbox_unsupported};
   }
   return null;
 }
@@ -248,9 +263,62 @@ function claudeSettingsFor(base:Dict, toolContext:ToolContext|null, hostOs:strin
   return {permissions, sandbox, env};
 }
 
-export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:string}) {
+/** Appended to the profile instructions of a win32 Claude writer (spec 4.6). `<S>` is the scratch folder of the dispatch. */
+export const WINDOWS_COMMAND_TOOL_GUIDANCE = [
+  '# Windows command tool',
+  '- Bash is not available in this session. Run every command with the `mcp__bridge_shell__run` tool. It runs inside a sandbox: only the worktree, `<S>` and TEMP are writable, `.git` and `.codex` are read-only, and external hosts are unreachable. 127.0.0.1 is reachable only when this dispatch grants loopback.',
+  '- TEMP is private to one command and is deleted when that command ends. Put files that a later command needs under `<S>`.',
+  '- Pass exactly one of `argv` (an array, no shell) or `command` with `shell` (`powershell` by default, or `cmd`). Windows PowerShell 5.1 has no `&&`; use `shell: "cmd"` for it.',
+  '- Call npm and npx as `npm.cmd` and `npx.cmd` in PowerShell, or use `shell: "cmd"`.',
+  '- Git Bash and other msys programs do not start in this sandbox. Run Git as `git.exe`. Report a check that needs Bash as a host-only environment constraint.',
+  '- PowerShell reports a failed native command as exit code 1. Use `argv`, or end with `exit $LASTEXITCODE`, when the exact code matters.',
+  '- CLI home folders such as `~/.claude` are unreadable from commands. Use the Read tool for ARC references.',
+].join('\n');
+
+/** The built-in tools of a win32 Claude writer. Its commands run only through the command tool. */
+export const withoutBash = (tools:string[]) => tools.filter(tool => tool !== 'Bash');
+
+// Claude Code 2.1.358 reads `[…]` in a rule path as a character class, also across folders, so the rule misses the folder. `*` and `?` are
+// wildcards. `{` and `}` were literal there, but other glob forms expand them. Parentheses, inner spaces and `!` are safe. The CLI itself refuses paths with `~1`.
+const RULE_PATTERN = /[[\]{}*?]/;
+
+/**
+ * `--restricted` keeps the file tools inside the worktree, so a win32 writer reads the ARC references through `--add-dir`.
+ * `acceptEdits` could also write there: the option and the rules that deny it are built here together (spec 4.8).
+ * `Edit` rules cover every file writing tool. A junction or an 8.3 name in the path gets a second rule for the real folder.
+ */
+function claudeReferenceAccess(claudeHome:string, realpath:(name:string) => string) {
+  const folder = path.win32.join(claudeHome, 'skills', 'arc'), read = claudeReadRule(folder, 'dir', 'win32');
+  let real = folder;
+  try { real = realpath(folder); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw permissionScopeError('The ARC references folder cannot be resolved');
+  }
+  if ([folder, real].some(name => RULE_PATTERN.test(name))) throw permissionScopeError('The ARC references folder has a name that a permission rule reads as a pattern');
+  const deny = [...new Set([read, claudeReadRule(real, 'dir', 'win32')])].map(rule => rule.replace(/^Read/, 'Edit'));
+  return {args: ['--add-dir', folder], allow: [read], deny};
+}
+
+/** A win32 Claude writer: no built-in shell, no sandbox settings, one MCP server. Every missing input throws. */
+function buildWindowsClaudeWriterArgs({profile, permissionMode, scratch, mcpConfigPath, claudeHome, sessionId, realpath}:{profile:Dict;permissionMode:string;scratch:string;mcpConfigPath:string|null;claudeHome:string|null;sessionId:string|null;realpath:(name:string) => string}) {
+  const config = requireText(mcpConfigPath, 'mcpConfigPath'), references = claudeReferenceAccess(requireText(claudeHome, 'claudeHome'), realpath);
+  if (!path.win32.isAbsolute(config)) throw Error('Absolute mcpConfigPath required');
+  const guidance = WINDOWS_COMMAND_TOOL_GUIDANCE.replaceAll('<S>', () => scratch);
+  // Commands cannot read the Claude home, so the ARC references are opened for Read. `.codex` could change the policy of later commands.
+  const settings = {permissions: {allow: references.allow, deny: ['Edit(./.git/**)', 'Edit(./.codex/**)', ...references.deny]}};
+  // `--add-dir` takes several values: another option must follow it.
+  return ['-p', '--restricted', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
+    '--append-system-prompt', `${requireText(profile.instructions, 'instructions')}\n\n${guidance}`, '--tools', withoutBash(profile.tools).join(','), '--permission-mode', permissionMode,
+    '--allowedTools', COMMAND_TOOL_NAME, ...references.args, '--settings', JSON.stringify(settings), '--strict-mcp-config', '--mcp-config', config,
+    ...(sessionId !== null ? ['--resume', requireText(sessionId, 'sessionId')] : [])];
+}
+
+export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null, realpath = realpathSync.native}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null;realpath?:(name:string) => string}) {
   const permissions = permissionsFor('claude', role);
   if (!Array.isArray(profile?.tools) || profile.tools.length === 0) throw Error('Claude profile tools are required');
+  // Throws for a writer whose tool access the command tool cannot confine, also without a tool context.
+  if (windowsSandboxRequest({platform: 'claude', role, grants: toolContext?.grants ?? null, hostOs})) {
+    return buildWindowsClaudeWriterArgs({profile, permissionMode: permissions.permissionMode, scratch: toolContext!.scratch, mcpConfigPath, claudeHome, sessionId, realpath});
+  }
   const args = ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
     '--append-system-prompt', requireText(profile.instructions, 'instructions'), '--tools', profile.tools.join(','), '--permission-mode', permissions.permissionMode];
   if (permissions.allowedTools) {
@@ -267,27 +335,30 @@ export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAU
   return args;
 }
 
-const codexProtectionPaths = (worktree:string) => [path.join(worktree, '.git'), path.join(worktree, '.codex')];
+const codexProtectionPaths = (worktree:string, paths:PathApi) => [paths.join(worktree, '.git'), paths.join(worktree, '.codex')];
 
-export function assertCodexProtection(entries:CodexEntry[], worktree:string) {
-  if (!codexProtectionPaths(worktree).every((name, index) =>
+export function assertCodexProtection(entries:CodexEntry[], worktree:string, paths:PathApi = path) {
+  if (!codexProtectionPaths(worktree, paths).every((name, index) =>
     entries[index]?.[0] === name && entries[index]?.[1] === 'read' && entries[index]?.length === 2)) {
     throw Error('Codex profile protection entries missing');
   }
 }
 
-export function codexFilesystemEntries({worktree, gitDir, gitCommonDir, hostDir, grants, forbidden}:{worktree:string;gitDir?:string;gitCommonDir?:string;hostDir?:string|null;grants:ToolGrants;forbidden:ToolContext['forbidden']}, toolPaths:Readonly<Record<string,string>> = TOOL_PATHS) {
-  const protectedPaths = codexProtectionPaths(worktree);
+type CodexProfileContext = Pick<ToolContext,'grants'|'scratch'|'forbidden'>&{worktree:string;gitDir?:string;gitCommonDir?:string;hostDir?:string|null};
+type CodexProfileForm = {name?:string;paths?:PathApi;denied?:readonly string[]};
+
+export function codexFilesystemEntries({worktree, gitDir, gitCommonDir, hostDir, grants, forbidden}:Omit<CodexProfileContext,'scratch'>, toolPaths:Readonly<Record<string,string>> = TOOL_PATHS,
+  {paths = path, denied = []}:CodexProfileForm = {}) {
+  const protectedPaths = codexProtectionPaths(worktree, paths);
   if (CODEX_PROFILE_GIT_ENTRIES) protectedPaths.push(...[gitDir, gitCommonDir].filter(Boolean) as string[]);
   const entries:CodexEntry[] = [...new Set(protectedPaths)].map(name => [name, 'read']);
   if (hostDir) entries.push([hostDir, 'read']);
   for (const name of grants.paths.map((id:string) => toolPaths[id]).sort()) {
-    if (!path.isAbsolute(name)) throw Error('Absolute tool path required');
+    if (!paths.isAbsolute(name)) throw Error('Absolute tool path required');
     entries.push([name, 'write']);
   }
-  if (grants.network === 'domains') {
-    for (const name of [...new Set(forbidden.readWhenExternal.map(entry => entry.path))].sort()) entries.push([name, 'none']);
-  }
+  const none = grants.network === 'domains' ? [...forbidden.readWhenExternal.map(entry => entry.path), ...denied] : denied;
+  for (const name of [...new Set(none)].sort()) entries.push([name, 'none']);
   return entries;
 }
 
@@ -295,21 +366,83 @@ export function renderCodexTable(entries:CodexEntry[]) {
   return '{' + entries.map(([key, value]) => JSON.stringify(key) + '=' + JSON.stringify(value)).join(',') + '}';
 }
 
-function codexProfileSettings(toolContext:ToolContext, worktree:string, toolPaths:Readonly<Record<string,string>>) {
-  const {grants, scratch} = toolContext;
-  const entries = codexFilesystemEntries(toolContext, toolPaths);
-  assertCodexProtection(entries, worktree);
-  const profile = 'permissions.arc_bridge';
+const CODEX_PROFILE_NAME = 'arc_bridge';
+
+function codexProfileSelection(network:ToolGrants['network'], name = CODEX_PROFILE_NAME) {
+  if (CODEX_PROFILE_ARGS_FORM === 'B') {
+    return ['-c', `default_permissions=${JSON.stringify(name)}`, ...(network !== null ? ['-c', 'features.network_proxy=true'] : [])];
+  }
+  return ['-P', name, ...(network !== null ? ['--enable', 'network_proxy'] : [])];
+}
+
+function codexProfileSettings(context:CodexProfileContext, worktree:string, toolPaths:Readonly<Record<string,string>>, form:CodexProfileForm = {}) {
+  const {grants, scratch} = context, {name = CODEX_PROFILE_NAME, paths = path} = form;
+  const entries = codexFilesystemEntries(context, toolPaths, form);
+  assertCodexProtection(entries, worktree, paths);
+  const profile = `permissions.${name}`;
   const settings:string[] = ['-c', `${profile}.extends=":workspace"`, '-c', `${profile}.filesystem=${renderCodexTable(entries)}`];
   if (grants.network !== null) {
     const domains:CodexEntry[] = ['127.0.0.1', ...[...grants.domains].sort()].map(name => [name, 'allow']);
-    const sockets:CodexEntry[] = [path.join(scratch, 'sock'), ...grants.unixSockets.map((id:string) => TOOL_UNIX_SOCKETS[id]).sort()].map(name => [name, 'allow']);
+    const sockets:CodexEntry[] = [paths.join(scratch, 'sock'), ...grants.unixSockets.map((id:string) => TOOL_UNIX_SOCKETS[id]).sort()].map(name => [name, 'allow']);
     settings.push('-c', `${profile}.network.enabled=true`,
       '-c', `${profile}.network.domains=${renderCodexTable(domains)}`,
       '-c', `${profile}.network.allow_local_binding=true`,
       '-c', `${profile}.network.unix_sockets=${renderCodexTable(sockets)}`);
   }
   return settings;
+}
+
+export type WindowsSandboxKind = 'read-only'|'workspace'|'workspace-loopback';
+/** profileId is 32 lowercase hex digits. A trusted repository config merges into a profile of the same name, so every dispatch gets its own. */
+export type WindowsSandboxLayout = {worktree:string;scratch:string;denied:readonly string[];profileId:string};
+export type WindowsSandboxRequest = {
+  kind:WindowsSandboxKind;
+  commandTool:boolean;
+  sandboxCli:'codex';
+  minCliVersion:string|null;
+  args:(layout:WindowsSandboxLayout) => string[];
+};
+
+const permissionScopeError = (message:string) => Object.assign(Error(message), {reasonCode: 'permission_scope_unverified'});
+const WINDOWS_SANDBOX_ENGINE = ['-c', 'windows.sandbox="mxc"'];
+const codexSandboxMode = (mode:string) => ['-c', `sandbox_mode=${JSON.stringify(mode)}`];
+
+/** The profile parts apart, because buildCodexArgs puts the model settings between them. */
+function windowsProfileArgs(kind:Exclude<WindowsSandboxKind,'read-only'>, {worktree, scratch, denied, profileId}:WindowsSandboxLayout) {
+  const name = `${CODEX_PROFILE_NAME}_${profileId}`;
+  const grants:ToolGrants = {network: kind === 'workspace-loopback' ? 'loopback' : null, domains: [], unixSockets: [], paths: [], mechanisms: []};
+  const context:CodexProfileContext = {worktree, scratch, grants, forbidden: {write: [], sockets: [], readWhenExternal: [], envWhenExternal: []}};
+  return {
+    selection: codexProfileSelection(grants.network, name),
+    settings: codexProfileSettings(context, worktree, {}, {name, paths: path.win32, denied}),
+  };
+}
+
+function assertWindowsProfileId(profileId:unknown):asserts profileId is string {
+  if (typeof profileId !== 'string' || !/^[0-9a-f]{32}$/.test(profileId)) throw permissionScopeError('Invalid Windows sandbox profile id');
+}
+
+/** The one source of the Windows sandbox policy arguments (spec 4.1). */
+export function windowsSandboxArgs(kind:WindowsSandboxKind, layout:WindowsSandboxLayout):string[] {
+  assertWindowsProfileId(layout.profileId);
+  if (kind === 'read-only') return [...WINDOWS_SANDBOX_ENGINE, ...codexSandboxMode(kind)];
+  if (kind !== 'workspace' && kind !== 'workspace-loopback') throw permissionScopeError('Unknown Windows sandbox kind');
+  const {selection, settings} = windowsProfileArgs(kind, layout);
+  return [...WINDOWS_SANDBOX_ENGINE, ...selection, ...settings];
+}
+
+/** The Windows sandbox one role needs, or null when its CLI does not run inside the Codex sandbox. */
+export function windowsSandboxRequest({platform, role, grants, hostOs}:{platform:string;role:string;grants:ToolGrants|null;hostOs:NodeJS.Platform}):WindowsSandboxRequest|null {
+  if (hostOs !== 'win32' || !WINDOWS_SANDBOX_GATES.has(platform)) return null;
+  const permissions = permissionsFor(platform, role), commandTool = platform === 'claude';
+  if (commandTool && !permissions.sandbox) return null;
+  const request = (kind:WindowsSandboxKind):WindowsSandboxRequest => ({
+    kind, commandTool, sandboxCli: 'codex', minCliVersion: commandTool ? '2.1.358' : null, args: layout => windowsSandboxArgs(kind, layout),
+  });
+  if (permissions.sandboxMode === 'read-only') return request('read-only');
+  if (grants?.network === null) return request('workspace');
+  if (grants?.network === 'loopback') return request('workspace-loopback');
+  throw permissionScopeError('The Windows sandbox does not cover this tool access');
 }
 
 const CODEX_SANDBOX_NEUTRALIZE_ARGS = [
@@ -324,8 +457,8 @@ export function codexConfigHasArcMcpServer(text:string) {
     if (quoted.startsWith('"""') || quoted.startsWith("'''")) return '\0';
     let key = quoted.slice(1, -1);
     if (quoted.startsWith('"')) {
-      key = key.replace(/\\(?:u([\da-fA-F]{4})|U([\da-fA-F]{8})|.)/g, (escape:string, short:string|undefined, long:string) => {
-        const codePoint = Number.parseInt(short ?? long, 16);
+      key = key.replace(/\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|U([\da-fA-F]{8})|.)/g, (escape:string, byte:string|undefined, short:string|undefined, long:string) => {
+        const codePoint = Number.parseInt(byte ?? short ?? long, 16);
         return codePoint <= 0x7f ? String.fromCharCode(codePoint) : escape;
       });
     }
@@ -334,7 +467,9 @@ export function codexConfigHasArcMcpServer(text:string) {
 
   let atRoot = true;
   let inMcpServers = false;
+  let inServersInline = false;
   let valueDepth = 0;
+  let previous = '';
   for (const rawLine of syntax.split('\n')) {
     const line = rawLine.trim();
     if (valueDepth === 0) {
@@ -346,45 +481,49 @@ export function codexConfigHasArcMcpServer(text:string) {
       }
       if (atRoot && /^mcp_servers[ \t]*\.[ \t]*arc[ \t]*[.=]/.test(line)) return true;
       if (inMcpServers && /^arc[ \t]*[.=]/.test(line)) return true;
+      inServersInline = atRoot && /^mcp_servers[ \t]*=[ \t]*\{/.test(line);
     }
     // Nested arrays and inline tables can span lines with bracketed values.
-    for (const bracket of line.match(/[\[\]{}]/g) ?? []) {
-      valueDepth += bracket === '[' || bracket === '{' ? 1 : -1;
+    for (const token of line.match(/[\[\]{},]|[^\[\]{},\s][^\[\]{},]*/g) ?? []) {
+      if (token === '[' || token === '{') valueDepth++;
+      else if (token === ']' || token === '}') valueDepth--;
+      // The keys of the root servers inline table follow its brace or a comma at the first depth.
+      // Codex also accepts a line break between such a key and its equals sign.
+      else if (inServersInline && valueDepth === 1 && (previous === '{' || previous === ',') && /^arc[ \t]*(?:[.=]|$)/.test(token)) return true;
+      previous = token;
     }
   }
   return false;
 }
 
-export function buildCodexArgs({role, profile, worktree, resultPath, threadId = null, policy = DEFAULT_POLICY, toolContext = null, arcMcpRegistered = false}:{role:string;profile?:Dict|null;worktree:string;resultPath:string;threadId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;arcMcpRegistered?:boolean},
+export function buildCodexArgs({role, profile, worktree, resultPath, threadId = null, policy = DEFAULT_POLICY, toolContext = null, arcMcpRegistered = false, hostOs = process.platform, denied = [], profileId = null}:{role:string;profile?:Dict|null;worktree:string;resultPath:string;threadId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;arcMcpRegistered?:boolean;hostOs?:NodeJS.Platform;denied?:readonly string[];profileId?:string|null},
   {toolPaths = TOOL_PATHS}:{toolPaths?:Readonly<Record<string,string>>} = {}) {
   void policy;
   const permissions = permissionsFor('codex', role);
-  if (typeof resultPath !== 'string' || !path.isAbsolute(resultPath)) throw Error('Absolute resultPath required');
+  const windows = hostOs === 'win32', paths = windows ? path.win32 : path;
+  if (typeof resultPath !== 'string' || !paths.isAbsolute(resultPath)) throw Error('Absolute resultPath required');
   const writerContext = permissions.sandboxMode === 'workspace-write' ? toolContext : null;
-  const profileMode = writerContext?.grants.mechanisms.includes('codexProfile');
-  const settings:string[] = [];
-  if (profileMode) {
-    if (CODEX_PROFILE_ARGS_FORM === 'B') {
-      settings.push('-c', 'default_permissions="arc_bridge"');
-      if (writerContext!.grants.network !== null) settings.push('-c', 'features.network_proxy=true');
-    } else {
-      settings.push('-P', 'arc_bridge');
-      if (writerContext!.grants.network !== null) settings.push('--enable', 'network_proxy');
-    }
+  const sandbox = windowsSandboxRequest({platform: 'codex', role, grants: writerContext?.grants ?? null, hostOs});
+  let selection:string[] = [], sandboxSettings:string[];
+  if (sandbox && sandbox.kind !== 'read-only') {
+    assertWindowsProfileId(profileId);
+    ({selection, settings: sandboxSettings} = windowsProfileArgs(sandbox.kind, {worktree, scratch: writerContext!.scratch, denied, profileId}));
+  } else if (writerContext?.grants.mechanisms.includes('codexProfile')) {
+    selection = codexProfileSelection(writerContext.grants.network);
+    sandboxSettings = codexProfileSettings(writerContext, worktree, toolPaths, {denied});
+  } else {
+    sandboxSettings = [...codexSandboxMode(permissions.sandboxMode), ...(permissions.sandboxMode === 'workspace-write' ? CODEX_SANDBOX_NEUTRALIZE_ARGS : [])];
   }
+  const settings:string[] = [...(windows ? WINDOWS_SANDBOX_ENGINE : []), ...selection];
   settings.push('-m', requireText(profile?.model, 'model'), '-c', `model_reasoning_effort=${JSON.stringify(requireText(profile!.effort, 'effort'))}`,
     '-c', `developer_instructions=${JSON.stringify(requireText(profile!.instructions, 'instructions'))}`);
-  if (profileMode) settings.push(...codexProfileSettings(writerContext!, worktree, toolPaths));
-  else {
-    settings.push('-c', `sandbox_mode=${JSON.stringify(permissions.sandboxMode)}`);
-    if (permissions.sandboxMode === 'workspace-write') settings.push(...CODEX_SANDBOX_NEUTRALIZE_ARGS);
-  }
+  settings.push(...sandboxSettings);
   if (arcMcpRegistered === true) settings.push('-c', 'mcp_servers.arc.enabled=false');
   settings.push('-c', 'approval_policy="never"');
   for (const [key, value] of writerContext?.env ?? []) {
     settings.push('-c', `shell_environment_policy.set.${key}=${JSON.stringify(value)}`);
   }
-  if (profileMode && writerContext!.grants.network === 'domains') {
+  if (selection.length && writerContext!.grants.network === 'domains') {
     settings.push('-c', `shell_environment_policy.exclude=${JSON.stringify(writerContext!.forbidden.envWhenExternal)}`);
   }
   settings.push('-o', resultPath, '-');
@@ -392,7 +531,7 @@ export function buildCodexArgs({role, profile, worktree, resultPath, threadId = 
     if (typeof threadId !== 'string' || !/^[A-Za-z0-9._-]+$/.test(threadId)) throw Error('Invalid threadId');
     return [...(permissions.search ? ['--search'] : []), 'exec', 'resume', threadId, '--json', ...settings];
   }
-  if (typeof worktree !== 'string' || !path.isAbsolute(worktree)) throw Error('Absolute worktree required');
+  if (typeof worktree !== 'string' || !paths.isAbsolute(worktree)) throw Error('Absolute worktree required');
   return [...(permissions.search ? ['--search'] : []), 'exec', '--json', '-C', worktree, ...settings];
 }
 

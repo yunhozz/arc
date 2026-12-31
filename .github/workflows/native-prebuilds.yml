@@ -8,9 +8,32 @@ on:
       - src/runtime/host-*.mts
       - src/runtime/host-service.mts
       - src/runtime/tool-access.mts
+      - src/runtime/windows-sandbox.mts
+      - src/runtime/sandbox-command-server.mts
+      - src/runtime/role-bridge-args.mts
+      - src/runtime/role-dispatch-policy.mts
+      - src/runtime/role-observe.mts
+      - src/runtime/role-bridge.mts
+      - src/runtime/role-routing.mts
+      - src/runtime/role-supervisor.mts
+      - src/runtime/bootstrap.mts
+      - src/mcp/tools.mts
       - tests/node/host-service.test.mjs
+      - tests/node/windows-sandbox.test.mjs
+      - tests/node/sandbox-command-server.test.mjs
+      - tests/node/role-bridge-args.test.mjs
+      - tests/node/role-bridge-run.test.mjs
+      - tests/node/role-bridge-resume.test.mjs
+      - tests/node/role-observe.test.mjs
+      - tests/node/tool-access.test.mjs
+      - tests/node/tool-access-scratch.test.mjs
+      - tests/node/fixtures/bridge-args-golden.mjs
+      - tests/node/fixtures/bridge-claude-target.mjs
       - lib/installer/targets.mjs
       - lib/installer/runtime-core.mjs
+      - lib/installer/runtime-assets.mjs
+      - lib/watch/normalize-claude.mjs
+      - scripts/probes/windows-bridge-live.mjs
       - tests/node/safe-fs*.test.mjs
       - tests/node/arc-sandbox.test.mjs
       - scripts/build-native.mjs
@@ -226,6 +249,10 @@ jobs:
           Add-Content -Path $env:GITHUB_ENV -Value "TEMP=$long"
           Add-Content -Path $env:GITHUB_ENV -Value "TMP=$long"
           Write-Host "TEMP=$long owner=$($owner.Value)"
+      - name: Windows bridge live check self-test
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: node scripts/probes/windows-bridge-live.mjs self-test
       - name: Windows CLI and runtime tests (P2 T7)
         if: ${{ !cancelled() }}
         timeout-minutes: 45
@@ -237,15 +264,29 @@ jobs:
           tests/node/platform-registry.test.mjs
           tests/node/role-dispatch-store.test.mjs
           tests/node/role-supervisor-descendants.test.mjs
+          tests/node/windows-sandbox.test.mjs
+          tests/node/sandbox-command-server.test.mjs
+          tests/node/bridge-args-golden.test.mjs
           tests/node/role-bridge-args.test.mjs
-          tests/node/role-bridge-run.test.mjs
-          tests/node/role-bridge-resume.test.mjs
           tests/node/tool-access.test.mjs
           tests/node/tool-access-scratch.test.mjs
           tests/node/ui-skills.test.mjs
           tests/node/role-observe.test.mjs
           tests/node/host-service.test.mjs
           tests/node/native-host-service.test.mjs
+      - name: Windows bridge run tests (P2 T7)
+        # Node 22 also applies --test-timeout to the whole file, so the two slowest files have their own steps and a higher limit.
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: node --test --test-timeout=900000 tests/node/role-bridge-run.test.mjs
+      - name: Windows bridge resume tests (P2 T7)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          ARC_MCP_SYSTEM: 'off'
+        run: node --test --test-timeout=900000 tests/node/role-bridge-resume.test.mjs
       - name: Windows C2 module coverage (P2 T7 Step 2)
         if: ${{ !cancelled() }}
         timeout-minutes: 30
