@@ -546,7 +546,7 @@ test('each anchor of a split file exists once in the shared references', () => {
 
 **Spec과 완료 기준:** S1, S2, S3의 인계 부분과 세 작업의 합
 
-- [ ] **1단계: 실패하는 테스트.**
+- [x] **1단계: 실패하는 테스트.**
   - `reference-parts.json`에 `handoff`(순서: `handoff`, `handoff-direct`, `handoff-records`, `handoff-revision`)와 `cooperative-cli`(`cooperative-cli-revision.md` 하나)를 더한다. 두 개정 파일의 조건은 같은 글이다.
   - `reference-parts.test.mjs`에 아래를 더한다.
 
@@ -567,21 +567,21 @@ test('policy blocks stay outside conditional sections', () => {
   - `test_arc_policy.py:194-195`: `###` 제목 목록의 끝에 `"plan revisions and version transitions"`를 더한다.
   - `instruction-language.test.mjs`: 새 파일 4개를 더한다.
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/reference-parts.test.mjs tests/node/cooperative-cli-examples.test.mjs`. 기대: 새 파일이 없어 실패.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/reference-parts.test.mjs tests/node/cooperative-cli-examples.test.mjs`. 기대: 새 파일이 없어 실패.
 
-- [ ] **3단계: 글 옮기기.** T1의 4단계와 같은 방법으로 대응표를 따른다. 옮기는 글에는 같은 파일을 가리키는 `#...` link가 없다. `cooperative-cli.md:3`과 `handoff-common.md:176`의 문장은 그대로 두고, 더하는 주소 문장이 새 파일을 알려 준다.
+- [x] **3단계: 글 옮기기.** T1의 4단계와 같은 방법으로 대응표를 따른다. 옮기는 글에는 같은 파일을 가리키는 `#...` link가 없다. `cooperative-cli.md:3`과 `handoff-common.md:176`의 문장은 그대로 두고, 더하는 주소 문장이 새 파일을 알려 준다.
 
-- [ ] **4단계: platform 문서 네 개의 `handoff.md`.**
+- [x] **4단계: platform 문서 네 개의 `handoff.md`.**
   - 9행의 첫 link 앞에 `Read when: an Implementer start or restart, or the first direct edit, is next.`를 넣는다.
   - 61, 66, 74행(direct path, Fast gate, Task envelope) → `handoff-direct-common.md`. 83, 99행(verification handoff, Initial Implementer assignment) → `handoff-records-common.md`. 각각 앞에 조건 줄을 넣는다.
   - `<a id="cooperative-cli-verification-handoff"></a>`, 제목, 조건 줄, link를 정책 블록의 끝 표시 바로 뒤로 옮긴다. 정책 블록은 글과 자리를 바꾸지 않는다. `##` 제목의 순서는 그대로다.
   - Initial Implementer assignment 절 뒤에 `### Plan revisions and version transitions`를 더한다. 조건 줄 하나 아래에 `handoff-revision-common.md#plan-revisions-and-version-transitions`와 `cooperative-cli-revision.md#revise-an-approved-plan`의 link 줄을 차례로 둔다.
 
-- [ ] **5단계: `SKILL.md`.** `claude`와 `codex`의 55행 끝에 `handoff` 파일 4개와 `cooperative-cli-revision.md`의 조건을 더한다.
+- [x] **5단계: `SKILL.md`.** `claude`와 `codex`의 55행 끝에 `handoff` 파일 4개와 `cooperative-cli-revision.md`의 조건을 더한다.
 
-- [ ] **6단계: 생성물.** MANIFEST, GOLDEN.
+- [x] **6단계: 생성물.** MANIFEST, GOLDEN.
 
-- [ ] **7단계: GREEN 확인.** 아래 필수 검사를 모두 실행한다.
+- [x] **7단계: GREEN 확인.** 아래 필수 검사를 모두 실행한다.
 
 **완료 기준**
 
@@ -607,6 +607,8 @@ test('policy blocks stay outside conditional sections', () => {
 **고정해 둔 곳(찾은 근거):** `instruction-layout.test.mjs:17-34`(F1~F8, fingerprint, envelope), `cooperative-cli-examples.test.mjs:7-42`, `rule-pins.test.mjs:178-194`, `test_arc_policy.py:189-206`(`###` 제목 목록), `test_claude_payload.py:393-399`(`##` 제목 순서), `:586-591`, `test_harness_contract.py:808-842`, `rule-pins.json`(`handoff`의 글. 주소 변경 없음), golden, `MANIFEST.sha256:303,315`.
 
 **멈출 조건:** 정책 블록의 글이 바뀜, 규칙 pin의 변경이 필요함, 그리고 T1의 멈출 조건.
+
+**실행 결과:** 2026-12-31, 짝 `pair-e47a0746653b`이 수정 없이 첫 검증에서 통과했다. K1의 세 묶음 모두 0, K2 364개, K3 197개 통과, K4~K7 종료 코드 0.
 
 ---
 

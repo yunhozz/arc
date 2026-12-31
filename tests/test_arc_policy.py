@@ -193,7 +193,8 @@ class ConditionalReferenceTests(unittest.TestCase):
             return [line[4:].strip().lower() for line in (REPO / owner / f"skill/references/{name}.md").read_text().splitlines()
                     if line.startswith("### ")]
         self.assertEqual(headings("handoff"), ["checkout approval", "implementer handoff gate", "handoff evidence",
-                                               "fast gate", "instruction fingerprint", "task envelope", "evidence refresh"])
+                                               "fast gate", "instruction fingerprint", "task envelope", "evidence refresh",
+                                               "plan revisions and version transitions"])
         handoff = policy_text("handoff")
         self.assertIn("## task readiness at every assignment", handoff)
         self.assertIn("## choice lifetime and restart record", handoff)

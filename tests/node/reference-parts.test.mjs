@@ -46,6 +46,16 @@ test('platform links state the same conditions', () => {
   }
 });
 
+test('policy blocks stay outside conditional sections', () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) for (const name of ['coordination', 'handoff']) {
+    const lines = read(`${platform}/skill/references/${name}.md`).split('\n');
+    const block = lines.indexOf('[ARC role policy: contract begin]');
+    assert.ok(block > 0, `${platform}/${name}`);
+    const heading = lines.slice(0, block).findLastIndex(line => /^#{1,6} /.test(line));
+    assert.ok(!lines.slice(heading, block).some(line => line.endsWith('Otherwise skip this section.')), `${platform}/${name}`);
+  }
+});
+
 test('each anchor of a split file exists once in the shared references', () => {
   // Three shared references each name their own section this way.
   const sections = {'instruction-and-input-provenance': ['coordination-common.md', 'handoff-prep-common.md', 'planning-common.md']};

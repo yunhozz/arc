@@ -58,5 +58,29 @@
       "file": "coordination-other-platforms-common.md",
       "readWhen": "the host or a role uses Gemini or Grok"
     }
+  ],
+  "handoff": [
+    {
+      "file": "handoff-common.md",
+      "readWhen": "an Implementer start or restart, or the first direct edit, is next"
+    },
+    {
+      "file": "handoff-direct-common.md",
+      "readWhen": "a direct edit, the Small level or a plan omission is being judged"
+    },
+    {
+      "file": "handoff-records-common.md",
+      "readWhen": "plan work uses cooperative records"
+    },
+    {
+      "file": "handoff-revision-common.md",
+      "readWhen": "an approved plan is revised, an assignment is ended or discarded, or a version transition is needed"
+    }
+  ],
+  "cooperative-cli": [
+    {
+      "file": "cooperative-cli-revision.md",
+      "readWhen": "an approved plan is revised, an assignment is ended or discarded, or a version transition is needed"
+    }
   ]
 }

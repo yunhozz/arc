@@ -5,9 +5,11 @@ import { validateCooperativeCommand } from '../../lib/runtime/cooperative-schema
 import { sharedText } from './fixtures/effective-doc.mjs';
 
 test('cooperative CLI examples cover the task lifecycle and pass input validation', () => {
-  const guide = new URL('../../shared/skill/references/cooperative-cli.md', import.meta.url);
-  assert.ok(fs.existsSync(guide), 'cooperative-cli.md is missing');
-  const markdown = fs.readFileSync(guide, 'utf8');
+  const markdown = ['cooperative-cli.md', 'cooperative-cli-revision.md'].map(file => {
+    const guide = new URL(`../../shared/skill/references/${file}`, import.meta.url);
+    assert.ok(fs.existsSync(guide), `${file} is missing`);
+    return fs.readFileSync(guide, 'utf8');
+  }).join('\n');
   const blocks = [...markdown.matchAll(/^```json (\S+)\s*\r?\n([\s\S]*?)^```$/gm)];
   assert.ok(blocks.length, 'expected command-labelled JSON examples');
 
