@@ -111,7 +111,7 @@ spec이 직접 적지 않은 위험이다. 각 테스트를 해당 작업에 넣
 
 **Spec과 AC:** 5.8절 "블록 숨기기", "token", "도구 줄"의 첫 문장. S12
 
-- [ ] **1단계: 실패하는 정리 테스트.** `tests/node/watch-policy.test.mjs`에 더한다.
+- [x] **1단계: 실패하는 정리 테스트.** `tests/node/watch-policy.test.mjs`에 더한다.
 
 ```js
 import {composeTurnBrief, parsePairBlock} from '../../lib/runtime/pair-relay.mjs';
@@ -165,7 +165,7 @@ test('S12 relay turn instructions fold up to the last end marker', () => {
 });
 ```
 
-- [ ] **2단계: 실패하는 watcher 테스트.** `tests/node/watch-watcher.test.mjs`에 더한다. `setup`, `cm`, `iso`, `TIME`은 파일에 이미 있다.
+- [x] **2단계: 실패하는 watcher 테스트.** `tests/node/watch-watcher.test.mjs`에 더한다. `setup`, `cm`, `iso`, `TIME`은 파일에 이미 있다.
 
 ```js
 for (const verbose of [false,true]) test(`S12 watch hides pair blocks and pair tool calls, verbose ${verbose}`, async t => {
@@ -187,9 +187,9 @@ for (const verbose of [false,true]) test(`S12 watch hides pair blocks and pair t
 });
 ```
 
-- [ ] **3단계: 실패를 확인한다.** P2-T1-K1을 실행한다. 기대: 새 테스트 다섯 개만 실패한다.
+- [x] **3단계: 실패를 확인한다.** P2-T1-K1을 실행한다. 기대: 새 테스트 다섯 개만 실패한다.
 
-- [ ] **4단계: `lib/watch/policy.mjs`.** `maskSecrets`의 `sk-` 줄 바로 앞에 아래 한 줄을 더한다.
+- [x] **4단계: `lib/watch/policy.mjs`.** `maskSecrets`의 `sk-` 줄 바로 앞에 아래 한 줄을 더한다.
 
 ```js
     .replace(/pair-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}/gi, '***')
@@ -228,7 +228,7 @@ export function hidePairMessages(text) {
 }
 ```
 
-- [ ] **5단계: `lib/watch/watcher.mjs`.** `normalize`의 `isVisible` 줄(320행) 바로 뒤에 더한다. `PAIR_TOOL`은 파일 위쪽에 둔다.
+- [x] **5단계: `lib/watch/watcher.mjs`.** `normalize`의 `isVisible` 줄(320행) 바로 뒤에 더한다. `PAIR_TOOL`은 파일 위쪽에 둔다.
 
 ```js
 const PAIR_TOOL = /^(?:mcp__arc-pair__|arc-pair\.)pair_(?:send|wait)$/;
@@ -238,7 +238,7 @@ if (!verbose && e.kind==='tool' && PAIR_TOOL.test(e.tool)) continue;
 if (MESSAGE_KINDS.includes(e.kind) && e.text?.includes('arc-pair-message') && !sanitizeMessage(e.text)) continue;
 ```
 
-- [ ] **6단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0. `AC-W30 masks a 4 MiB repeated flag input within five seconds`도 통과한다.
+- [x] **6단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0. `AC-W30 masks a 4 MiB repeated flag input within five seconds`도 통과한다.
 
 **완료 기준**
 
@@ -264,6 +264,8 @@ K2는 두 정리 함수를 거치는 다른 출력과 import 규칙을 확인한
 **멈출 조건:** 기존 가리기 테스트의 기대값을 바꿔야 통과하는 경우, runtime이 만든 안내의 첫 줄이나 표시가 위 상수와 다른 경우
 
 **Commit:** 수락한 뒤 Orchestrator가 `feat(watch): 짝 메시지 블록과 token을 출력에서 숨김`으로 만든다.
+
+**실행 결과:** 2026-12-31, 짝 `pair-6a0340a2357c`이 수정 없이 첫 검증에서 통과했다. K1 254개, K2 190개 통과, K3 종료 코드 0.
 
 ---
 

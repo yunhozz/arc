@@ -88,6 +88,24 @@ const content = events=>events.filter(e=>e.source!=='watch');
 const notices = events=>events.filter(e=>e.source==='watch').map(e=>e.text);
 const lines=(events,verbose=false)=>events.map(e=>renderHuman(e,{width:200,color:false,verbose}));
 
+for (const verbose of [false,true]) test(`S12 watch hides pair blocks and pair tool calls, verbose ${verbose}`, async t => {
+  const s = setup(t,{verbose}), id = 'pairrole1', secret = 'Ab3_-'.repeat(8)+'xyz';
+  const block = '<!-- arc-pair-message:begin -->\n{"kind":"hold","seq":1,"body":{}}\n<!-- arc-pair-message:end -->';
+  const line = (type,content) => ({type,timestamp:iso(TIME),message:{content}});
+  const call = (tool,name) => ({type:'tool_use',id:tool,name:`mcp__arc-pair__${name}`,input:{token:`pair-0123456789ab.${secret}`}});
+  s.cl(id,[cm(id,s.cwd,`Use pair-0123456789ab.${secret}`),
+    line('assistant',[{type:'thinking',thinking:`plan\n${block}`},{type:'text',text:block},{type:'text',text:`report\n${block}`}]),
+    line('assistant',[call('p1','pair_send'),call('p2','pair_wait')]),
+    line('user',[{type:'tool_result',tool_use_id:'p2',is_error:true,content:'x'}])]);
+  s.c('codexrole',[{timestamp:iso(TIME),type:'event_msg',payload:{type:'item_completed',item:{type:'McpToolCall',server:'arc-pair',tool:'pair_send'}}}]);
+  const events = await s.w.start(), tools = kind => events.filter(e=>e.kind===kind).map(e=>e.tool).sort();
+  assert.deepEqual(events.filter(e=>e.kind==='agent').map(e=>e.text),['report']);
+  assert.deepEqual(tools('tool'),verbose ? ['arc-pair.pair_send','mcp__arc-pair__pair_send','mcp__arc-pair__pair_wait'] : []);
+  assert.deepEqual(tools('tool_failed'),['mcp__arc-pair__pair_wait']);
+  for (const event of events) for (const out of [renderHuman(event,{width:400,color:false,verbose}),renderHuman(event,{width:400,color:true,verbose}),renderJson(event)])
+    for (const hidden of ['arc-pair-message',secret]) assert.ok(!out.includes(hidden),out);
+});
+
 function movingSetup(t,options={}) {
   const s=setup(t,{excluded:['wt'],...options},'repo'), wt=path.join(s.cwd,'wt');
   fs.mkdirSync(wt);s.trees([s.cwd,wt]);

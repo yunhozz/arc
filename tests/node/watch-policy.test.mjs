@@ -3,6 +3,55 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {WATCH_KINDS, VERBOSE_KINDS} from '../../lib/watch/model.mjs';
 import {sanitizeMessage, sanitizeText, maskSecrets, clipCodePoints, isVisible} from '../../lib/watch/policy.mjs';
+import {composeTurnBrief, parsePairBlock} from '../../lib/runtime/pair-relay.mjs';
+import {pairRecord} from './pair-fixtures.mjs';
+
+const BEGIN = '<!-- arc-pair-message:begin -->', END = '<!-- arc-pair-message:end -->';
+const SECRET = 'Ab3_-'.repeat(8) + 'xyz', PAIR_TOKEN = `pair-0123456789ab.${SECRET}`;
+const block = body => `${BEGIN}\n${body}\n${END}`;
+const MESSAGE = '{"kind":"hold","seq":1,"body":{}}';
+
+test('S12 pair tokens are masked anywhere and a pair ID alone stays', () => {
+  assert.equal(SECRET.length, 43);
+  for (const text of [PAIR_TOKEN, `tokens: ["${PAIR_TOKEN}","x"]`, `\`${PAIR_TOKEN}\``, `see (${PAIR_TOKEN}).`, `a\x1b[31m${PAIR_TOKEN}`]) {
+    for (const clean of [sanitizeText, sanitizeMessage]) {
+      assert.ok(!clean(text).includes(SECRET), text);
+      assert.ok(clean(text).includes('***'), text);
+    }
+  }
+  assert.equal(sanitizeText(`["${PAIR_TOKEN}"]`), '["***"]');
+  assert.equal(sanitizeText('pair-0123456789ab opened'), 'pair-0123456789ab opened');
+});
+
+test('S12 pair message blocks are hidden', () => {
+  assert.ok(parsePairBlock(block(MESSAGE)), 'the markers match the runtime');
+  for (const [input, expected] of [
+    [`before\n${block(MESSAGE)}\nafter`, 'before\nafter'],
+    [`before\n${block('```json\n' + MESSAGE + '\n```')}`, 'before'],
+    [`${block(MESSAGE)}\nmiddle\n${block(MESSAGE)}`, 'middle'],
+    [`before\r\n${BEGIN}  \r\n${MESSAGE}\r\n${END}\r\nafter`, 'before\nafter'],
+    [`before\n${block('{"token":"abc"}')}`, 'before'],
+    [`before\n${BEGIN}\n{"kind"`, 'before\n[pair message block incomplete, hidden]'],
+    [`before\n${block('{"kind"')}\nafter`, 'before\n[pair message block unreadable, hidden]\nafter'],
+    [`before\n${END}\nafter`, 'before\nafter'],
+    [block(MESSAGE), ''],
+    [`Use ${BEGIN} here`, `Use ${BEGIN} here`],
+  ]) {
+    assert.equal(sanitizeMessage(input), expected, input);
+    assert.equal(sanitizeMessage(sanitizeMessage(input)), expected, input);
+    assert.equal(sanitizeText(input), expected.replaceAll('\n', ' '), input);
+  }
+});
+
+test('S12 relay turn instructions fold up to the last end marker', () => {
+  const turn = composeTurnBrief({pair:pairRecord(), role:'arc_implementer', next:'work', message:null});
+  const [first, ...rest] = turn.split('\n');
+  const withExample = [first, '# /skills/arc/references/example.md', block(MESSAGE), 'More rules.', ...rest].join('\n');
+  for (const text of [turn, withExample])
+    assert.equal(sanitizeMessage(`Implement T1.\n${text}\nAttach UI evidence.`), 'Implement T1.\n[pair turn instructions hidden]\nAttach UI evidence.');
+  const quoted = 'ARC pair turn. Follow the approved assignment.\nThis is the first line.';
+  assert.equal(sanitizeMessage(quoted), quoted);
+});
 
 test('sanitizeText strips terminal control sequences and collapses whitespace', () => {
   assert.equal(sanitizeText('a\n\tb\x1b[31mc\x1b]0;t\x07 d\u009b'), 'a bc d');
