@@ -10,7 +10,7 @@ import os from 'node:os';
 import {EventEmitter} from 'node:events';
 import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import childProcess, {spawn, spawnSync} from 'node:child_process';
+import childProcess, {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-claude-target.mjs';
 import {createRoutingFixture, fakeCliFile, FAKE_CODEX_APP_SERVER, fixturePidFile, installScriptCli, mkdirOwned, supervisorProbe, withDiagnostics, writeOwned} from './role-fixtures.mjs';
 import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
@@ -2191,6 +2191,43 @@ test('writing role changing a git hook fails permission_violation_observed with 
   assert.deepEqual(codes(done), ['permission_violation_observed']);
   assert.deepEqual((await recordOf(f, prepared.dispatchId)).controlFiles, {changed: ['git:hooks/pre-commit']});
   assert.equal(await fs.readFile(hook, 'utf8'), content);
+});
+
+test('a Claude Reviewer in a linked worktree can only read the review folder', {skip: process.platform === 'win32' && 'POSIX modes and paths'}, async t => {
+  const f = await claudeSetup(t, {roles: {arc_reviewer: 'claude'}}), linked = path.join(f.base, 'linked');
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'linked', linked], {cwd: f.cwd});
+  const context = f.context({cwd: linked}), folder = path.join(await fs.realpath(f.cwd), '.git/arc/review');
+  await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'reviewer'))), claudeResult()], writes: [transcript(f)]});
+  const {dispatchId} = await prepare(f, 'arc_reviewer', {context});
+  assert.equal((await run(f, dispatchId, 'review', {context})).decision, 'allow');
+  // completed proves that the supervisor built the same arguments: another digest would fail the dispatch.
+  const first = await settle(f, dispatchId, {context});
+  assert.equal(first.routeStatus, 'completed', JSON.stringify(first.reasons));
+  assert.equal((await recordOf(f, dispatchId)).controlFiles, undefined);
+  const resumed = await resumeRoleDispatch({context, dispatchId, brief: 'review again', policy: policyWith()});
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  const second = await settle(f, dispatchId, {context});
+  assert.equal(second.routeStatus, 'completed', JSON.stringify(second.reasons));
+  assert.equal((await recordOf(f, dispatchId, 1)).controlFiles, undefined);
+  const calls = (await records(f.claude)).filter(({argv}) => argv.includes('--append-system-prompt'));
+  assert.equal(calls.length, 2);
+  for (const {argv} of calls) {
+    assert.ok(argv.includes('--add-dir'), 'missing --add-dir');
+    assert.equal(argv[argv.indexOf('--add-dir') + 1], folder);
+    const {permissions} = JSON.parse(argv[argv.indexOf('--settings') + 1]);
+    assert.deepEqual(permissions, {allow: [`Read(/${folder}/**)`], deny: [`Edit(/${folder}/**)`]});
+  }
+  assert.equal((await fs.stat(folder)).mode & 0o777, 0o700);
+});
+
+test('a Claude Reviewer in an ordinary checkout keeps its arguments', async t => {
+  const f = await claudeSetup(t, {roles: {arc_reviewer: 'claude'}});
+  await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'reviewer'))), claudeResult()], writes: [transcript(f)]});
+  const {dispatchId} = await prepare(f, 'arc_reviewer');
+  await run(f, dispatchId);
+  assert.equal((await settle(f, dispatchId)).routeStatus, 'completed');
+  assert.ok((await records(f.claude)).every(({argv}) => !argv.includes('--add-dir') && !argv.includes('--settings')));
+  await assert.rejects(fs.stat(path.join(f.cwd, '.git/arc/review')), {code: 'ENOENT'});
 });
 
 test('read role creating .claude/settings.local.json fails permission_violation_observed', async t => {

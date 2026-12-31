@@ -446,6 +446,7 @@
         "buildGeminiArgs",
         "buildGrokArgs",
         "claudeReadRule",
+        "claudeReviewFolder",
         "codexConfigHasArcMcpServer",
         "codexConfigHasMcpServer",
         "codexFilesystemEntries",

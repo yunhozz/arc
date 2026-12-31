@@ -51,6 +51,31 @@ const passPolicy = (extra = {}) => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLIC
 const claudeProfile = role => ({name: profileName('claude', role), description: 'd', model: 'haiku', effort: 'low', tools: CLAUDE_TOOLS[role], instructions: 'Be careful.\nLine two.'});
 const codexProfile = role => ({name: profileName('codex', role), description: 'd', model: 'gpt-6-luna', effort: 'low', tools: null, instructions: 'Codex "quoted" \\ instructions\nline two'});
 const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
+
+const reviewCase = {platform: 'claude', role: 'arc_reviewer', worktree: '/linked', gitCommonDir: '/main/.git'};
+test('only a Claude Reviewer outside the main checkout gets the review folder', {skip: process.platform === 'win32' && 'POSIX paths'}, () => {
+  const {claudeReviewFolder} = codexArgs;
+  assert.equal(claudeReviewFolder(reviewCase), '/main/.git/arc/review');
+  for (const change of [{worktree: '/main'}, {role: 'arc_scouter'}, {role: 'arc_implementer'}, {platform: 'codex'}, {gitCommonDir: undefined}]) {
+    assert.equal(claudeReviewFolder({...reviewCase, ...change}), null, JSON.stringify(change));
+  }
+  for (const character of '[]{}*?') assert.equal(claudeReviewFolder({...reviewCase, gitCommonDir: `/ma${character}in/.git`}), null, character);
+});
+
+test('the review folder is readable and never writable', () => {
+  const role = 'arc_reviewer', profile = claudeProfile(role), folder = '/main/.git/arc/review';
+  const plain = buildClaudeArgs({role, profile, hostOs: 'darwin'});
+  const build = real => buildClaudeArgs({role, profile, hostOs: 'darwin', reviewDir: folder, realpath: () => real});
+  const permissions = args => JSON.parse(flagValue(args, '--settings')).permissions;
+  const args = build(folder);
+  assert.ok(args.includes('--add-dir'), 'missing --add-dir');
+  assert.deepEqual(permissions(args), {allow: ['Read(//main/.git/arc/review/**)'], deny: ['Edit(//main/.git/arc/review/**)']});
+  assert.deepEqual(permissions(build('/real/review')).deny, ['Edit(//main/.git/arc/review/**)', 'Edit(//real/review/**)']);
+  // --add-dir takes several values, so an option follows it.
+  assert.deepEqual([args[args.indexOf('--add-dir') + 1], args[args.indexOf('--add-dir') + 2]], [folder, '--settings']);
+  assert.deepEqual(args.filter((_, index) => index < args.indexOf('--add-dir') || index >= args.indexOf('--strict-mcp-config')), plain);
+  assert.deepEqual(build('/re[a]l'), plain);
+});
 const toolAccess = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
 // The POSIX literals below are the darwin values, so every OS names darwin.
 const posixPins = {hostPlatform: 'darwin'};

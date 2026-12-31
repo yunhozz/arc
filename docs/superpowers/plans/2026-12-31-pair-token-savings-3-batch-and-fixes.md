@@ -1542,7 +1542,7 @@ const PAIR_STATUS_WAIT_MAX_MS=3900000;
 - `claudeReviewFolder({platform, role, worktree, gitCommonDir}: {platform: string; role: string; worktree: string; gitCommonDir?: string}): string|null`
 - `buildClaudeArgs({..., reviewDir?: string|null})`
 
-- [ ] **Step 1: 실패하는 테스트.** `role-bridge-args.test.mjs`(파일이 `codexArgs`로 전체 module을 import하고 있다):
+- [x] **Step 1: 실패하는 테스트.** `role-bridge-args.test.mjs`(파일이 `codexArgs`로 전체 module을 import하고 있다):
 
 ```js
 const reviewCase = {platform: 'claude', role: 'arc_reviewer', worktree: '/linked', gitCommonDir: '/main/.git'};
@@ -1606,8 +1606,8 @@ test('a Claude Reviewer in an ordinary checkout keeps its arguments', async t =>
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: `claudeReviewFolder`가 없어 실패하고, 실행 테스트는 `--add-dir`가 없어 실패한다.
-- [ ] **Step 3: 구현.** `role-bridge-args.mts`에서 `RULE_PATTERN` 뒤에 둔다.
+- [x] **Step 2: 실패 확인.** 기대: `claudeReviewFolder`가 없어 실패하고, 실행 테스트는 `--add-dir`가 없어 실패한다.
+- [x] **Step 3: 구현.** `role-bridge-args.mts`에서 `RULE_PATTERN` 뒤에 둔다.
 
 ```ts
 /** The pair diffs of this repository, when a Claude Reviewer cannot reach them from its worktree. Null when nothing has to be opened. */
@@ -1661,8 +1661,8 @@ async function prepareReviewFolder(options:Parameters<typeof claudeReviewFolder>
 await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,gitCommonDir:target.gitCommonDir});
 ```
 
-- [ ] **Step 4: GEN, 통과 확인.** `bridge-args-golden.json`은 바뀌지 않아야 한다.
-- [ ] **Step 5: 수락과 commit.** `fix(bridge): linked worktree의 Claude Reviewer가 리뷰 diff를 읽게 함`
+- [x] **Step 4: GEN, 통과 확인.** `bridge-args-golden.json`은 바뀌지 않아야 한다.
+- [x] **Step 5: 수락과 commit.** `fix(bridge): linked worktree의 Claude Reviewer가 리뷰 diff를 읽게 함`
 
 **완료 기준**
 - P3-T8-C1(S10): 대상에만 인자가 붙고, 읽기만 허용하며, 실제 경로의 쓰기도 막는다.
@@ -1682,6 +1682,8 @@ await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,git
 **고정된 것:** `Claude read roles get neither --settings nor --setting-sources`(`role-bridge-args.test.mjs:230`, `reviewDir`가 없으므로 그대로), bridge-args golden, `runtime-exports.json`, `baselineHash`, MANIFEST.
 
 **멈출 조건:** 리뷰 폴더를 만든 것이 실행의 변경 기록(`controlFiles`, `permission_violation_observed`)에 나타나면 멈춘다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-585ba378154c`이 수정 없이 첫 검증에서 통과했다. K1 144개, K2 248개(Windows 전용 10개 건너뜀), K3 118개, K4 192개 통과, K5 종료 코드 0. 이전 코드와 인자 조합 1,440개를 비교해 대상에서만 달라짐을 확인했다. `bridge-args-golden.json`은 바뀌지 않았다.
 
 ---
 

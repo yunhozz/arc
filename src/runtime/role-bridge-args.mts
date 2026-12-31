@@ -288,6 +288,26 @@ export const withoutBash = (tools:string[]) => tools.filter(tool => tool !== 'Ba
 // wildcards. `{` and `}` were literal there, but other glob forms expand them. Parentheses, inner spaces and `!` are safe. The CLI itself refuses paths with `~1`.
 const RULE_PATTERN = /[[\]{}*?]/;
 
+/** The pair diffs of this repository, when a Claude Reviewer cannot reach them from its worktree. Null when nothing has to be opened. */
+export function claudeReviewFolder({platform, role, worktree, gitCommonDir}:{platform:string;role:string;worktree:string;gitCommonDir?:string}):string|null {
+  if (platform !== 'claude' || role !== 'arc_reviewer' || !gitCommonDir) return null;
+  const folder = path.join(gitCommonDir, 'arc', 'review'), relative = path.relative(worktree, folder);
+  const outside = relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative);
+  return outside && !RULE_PATTERN.test(folder) ? folder : null;
+}
+
+/** Null when a rule could not name the folder exactly. A link in the path gets a second rule for the real folder. */
+function claudeReviewAccess(folder:string, realpath:(name:string) => string, hostOs:NodeJS.Platform) {
+  let real = folder;
+  try { real = realpath(folder); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+  }
+  const names = [...new Set([folder, real])];
+  if (names.some(name => RULE_PATTERN.test(name) || hostOs === 'win32' && !/^[A-Za-z]:[\\/]/.test(name))) return null;
+  const rules = names.map(name => claudeReadRule(name, 'dir', hostOs));
+  return {permissions: {allow: [rules[0]], deny: rules.map(rule => rule.replace(/^Read/, 'Edit'))}};
+}
+
 /**
  * `--restricted` keeps the file tools inside the worktree, so a win32 writer reads the ARC references through `--add-dir`.
  * `acceptEdits` could also write there: the option and the rules that deny it are built here together (spec 4.8).
@@ -318,7 +338,7 @@ function buildWindowsClaudeWriterArgs({profile, permissionMode, scratch, mcpConf
     ...(sessionId !== null ? ['--resume', requireText(sessionId, 'sessionId')] : [])];
 }
 
-export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null, realpath = realpathSync.native}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null;realpath?:(name:string) => string}) {
+export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null, realpath = realpathSync.native, reviewDir = null}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null;realpath?:(name:string) => string;reviewDir?:string|null}) {
   const permissions = permissionsFor('claude', role);
   if (!Array.isArray(profile?.tools)) throw Error('Claude profile tools are required');
   const tools = bridgeTools(profile.tools);
@@ -337,6 +357,11 @@ export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAU
     const settings = effectiveClaudeSandboxSettings(policy);
     if (settings === null) throw Error('Claude sandbox settings are not available for this role');
     args.push('--settings', JSON.stringify(claudeSettingsFor(settings, toolContext, hostOs)));
+  }
+  if (reviewDir !== null) {
+    const review = claudeReviewAccess(reviewDir, realpath, hostOs);
+    // `--add-dir` takes several values: another option must follow it.
+    if (review !== null) args.push('--add-dir', reviewDir, '--settings', JSON.stringify(review));
   }
   args.push('--strict-mcp-config');
   if (sessionId !== null) args.push('--resume', requireText(sessionId, 'sessionId'));

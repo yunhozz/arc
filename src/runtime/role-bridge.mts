@@ -10,7 +10,8 @@ import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, 
 import {isLivePair, listPairs, pairOfDispatch, pairSlotHolds} from './pair-store.mjs';
 import type {PairRecord} from './pair-store.mjs';
 import {pathsOverlap} from './role-observe.mjs';
-import {platformSandboxHold} from './role-bridge-args.mjs';
+import {claudeReviewFolder, platformSandboxHold} from './role-bridge-args.mjs';
+import {inspectPath} from './scope.mjs';
 import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields, isFinalTesterLease, finalTesterResumeHolds, windowsSandboxFailure} from './role-routing.mjs';
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices, terminateRecordedJob, readJobRecord} from './role-supervisor.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
@@ -26,6 +27,16 @@ type Dict=Record<string,any>;
 type BridgeError=RoutingError&{reasonCode?:string};
 type BridgeTarget=WorktreeTarget&{realpath:string;gitCommonDir:string;gitDir:string};
 type ObserveToolContext=Parameters<typeof buildBridgeInvocation>[0]['observeToolContext'];
+
+/** The arguments may not depend on whether an earlier pair made the folder, so it exists before they are built. */
+async function prepareReviewFolder(options:Parameters<typeof claudeReviewFolder>[0]){
+ const folder=claudeReviewFolder(options);
+ if(folder===null)return;
+ if(process.platform==='win32')await mkdirPrivate(folder,{recursive:true});
+ else await fsp.mkdir(folder,{recursive:true,mode:0o700});
+ await inspectPath(folder,{directory:true});
+ if(process.platform!=='win32')await fsp.chmod(folder,0o700);
+}
 
 export const heldRoutingResult=(code:string,releaseCondition:string)=>({decision:'hold',routeStatus:'held',supportStatus:'unverified',route:null,executionEnvironment:null,hostPlatform:null,role:null,requested:null,authentication:null,reasons:[{code,releaseCondition}]});
 
@@ -164,7 +175,11 @@ export async function runBridgeDispatch({context,dispatchId,brief,pairId,now=Dat
    const directory=artifactDirectory(target,lease.workflowId,dispatchId),resultPath=path.join(directory,'result.md');
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'first',policy});
    if(composed.rejection){result=composed.rejection;return;}
-   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext,hostOs,windowsSandbox});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
+   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;
+   try{
+    await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,gitCommonDir:target.gitCommonDir});
+    invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext,hostOs,windowsSandbox});
+   }catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    if(process.platform==='win32')await mkdirPrivate(directory,{recursive:true});
    else{await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(directory,0o700);}
    await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});if(process.platform!=='win32')await fsp.chmod(path.join(directory,'brief.md'),0o600);
@@ -413,7 +428,11 @@ export async function resumeRoleDispatch({context,dispatchId,brief,pairId,now=Da
    const segment=lease.segment+1,directory=segmentDirectory(target,lease.workflowId,dispatchId,segment),resultPath=path.join(directory,'result.md');
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief:RESUME_PREAMBLE+brief,directory,mode:'resume',policy});
    if(composed.rejection){result=composed.rejection;return;}
-   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext,hostOs,windowsSandbox});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
+   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;
+   try{
+    await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,gitCommonDir:target.gitCommonDir});
+    invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext,hostOs,windowsSandbox});
+   }catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    const sandboxFailure=await windowsSandboxFailure({platform,role:lease.role,grants:invocation.toolContext?.grants??null,hostOs,target,context,homes,cli,cliVersion:null,check:windowsSandbox?.check});
    if(sandboxFailure){result=blank(context,dispatchId,'hold',sandboxFailure.code,sandboxFailure.message);return;}
    if(process.platform==='win32')await mkdirPrivate(directory,{recursive:true});

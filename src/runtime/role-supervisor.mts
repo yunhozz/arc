@@ -15,7 +15,7 @@ import {CODEX_PROFILE_SANDBOX_TYPE, CODEX_WINDOWS_DENY_CREDENTIALS, CODEX_WINDOW
 import {readLease, writeLease, writeHeartbeat, cancelRequested, dispatchDirectory, TERMINAL_STATES, listLeases, readWorktreeRecord, worktreeWriters} from './role-dispatch-store.mjs';
 import {withRoutingLock, readActivation, resolveRuntimeHomes, windowsSandboxFailure} from './role-routing.mjs';
 import {checkWindowsCommandLine, resolveLocalCli, localCliEnvironment} from './local-cli.mjs';
-import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, bridgeTools, codexConfigHasMcpServer, platformSandboxHold, windowsSandboxRequest, withoutBash} from './role-bridge-args.mjs';
+import {parseCompositeProfile, buildBridgeArgs, argsDigest, ROLE_BRIDGE_PERMISSIONS, bridgeTools, claudeReviewFolder, codexConfigHasMcpServer, platformSandboxHold, windowsSandboxRequest, withoutBash} from './role-bridge-args.mjs';
 import {createLineParser, normalizeClaudeStreamEvent, normalizeCodexStreamEvent, eventRecord, evaluateClaudeInit, evaluateCodexContext, readClaudeTranscriptEffort, readCodexTurnContext, classifyFailure, snapshotWorktree, snapshotControlFiles, observeHeadAdvance, detectViolations, toleratedRecord, allowedPathsCoverControl, claudeProjectSettingsWidenScope, resolveWorktree} from './role-observe.mjs';
 import {getPlatform, routingProfileFile, runtimeRegistryOf} from './platform-registry.mjs';
 import {COMMAND_SERVER_NAME, COMMAND_TOOL_NAME} from './sandbox-command-server.mjs';
@@ -753,7 +753,7 @@ export async function buildBridgeInvocation({lease, config, homes, worktree, res
     const arcPairMcpRegistered = codexConfigHasMcpServer(codexConfig, 'arc-pair');
     const denied = windowsCodex && permissions.sandboxMode === 'workspace-write' && CODEX_WINDOWS_DENY_CREDENTIALS
       ? await existingCredentials([path.join(userHome, '.claude', '.credentials.json'), path.join(homes.codex, 'auth.json')]) : [];
-    args = buildBridgeArgs(platform, {hostOs, denied, profileId: windowsCodex ? lease.dispatchId?.replaceAll('-', '') : null, role: lease.role, profile, sessionId: lease.sessionId, worktree, resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered, arcPairMcpRegistered, ...(windowsClaudeWriter ? {mcpConfigPath: commandToolFiles(path.dirname(resultPath)).mcpConfigPath, claudeHome: homes.claude} : {})});
+    args = buildBridgeArgs(platform, {hostOs, denied, profileId: windowsCodex ? lease.dispatchId?.replaceAll('-', '') : null, role: lease.role, profile, sessionId: lease.sessionId, worktree, reviewDir: claudeReviewFolder({platform, role: lease.role, worktree, gitCommonDir: target.gitCommonDir}), resultPath, threadId: lease.sessionId, policy, policyFile: geminiPolicyFile(homes, lease.role), ...(platform === 'grok' ? {promptFile: grokPromptFile(resultPath), sandboxProfile: grokSandbox?.name} : {}), resume: lease.segment > 0, toolContext, arcMcpRegistered, arcPairMcpRegistered, ...(windowsClaudeWriter ? {mcpConfigPath: commandToolFiles(path.dirname(resultPath)).mcpConfigPath, claudeHome: homes.claude} : {})});
   } catch { throw fail('permission_scope_unverified', 'Profile arguments unavailable'); }
   const expected = platform === 'claude'
     ? {model: requested.model, effort: requested.effort, permissionMode: permissions.permissionMode,
