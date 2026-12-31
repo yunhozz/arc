@@ -51,7 +51,7 @@ async function serve(t, {mode = '', policy: change = {}, ...options} = {}) {
   const policy = {version: 1, dispatchId: DISPATCH, codex: {file: process.execPath, prefixArgs: [at('codex.cjs')]},
     sandboxArgs: SANDBOX_ARGS, worktree: at('work'), scratch: at('scratch'),
     env: {CODEX_HOME: at('codex-home'), TEMP: at('scratch'), TMP: at('scratch'), FAKE_LOG: at('log'), FAKE_MODE: mode}, ...change};
-  const input = new PassThrough(), output = new PassThrough(), messages = [], exits = [], started = [], killed = [];
+  const input = new PassThrough(), output = new PassThrough(), messages = [], exits = [], started = [], killed = [], children = [];
   let text = '', nextId = 1;
   output.on('data', chunk => {
     text += chunk;
@@ -62,7 +62,9 @@ async function serve(t, {mode = '', policy: change = {}, ...options} = {}) {
     // A process group stands in for the Windows process tree.
     spawn: (file, args, spawnOptions) => {
       started.push({file, args, cwd: spawnOptions.cwd, env: spawnOptions.env, stdio: spawnOptions.stdio});
-      return start(file, args, {...spawnOptions, detached: !windows});
+      const child = start(file, args, {...spawnOptions, detached: !windows});
+      children.push(child);
+      return child;
     },
     ...(killTree === null ? {} : {killTree: async pid => {
       killed.push(pid);
@@ -75,8 +77,10 @@ async function serve(t, {mode = '', policy: change = {}, ...options} = {}) {
   t.after(async () => {
     input.end();
     await until(() => exits.length, 'server exit');
-    for (const {pid} of (await records()).filter(entry => entry.pid)) {
-      try { if (windows) process.kill(pid, 'SIGKILL'); else process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+    // Windows soon gives the PID of an ended process to another program, so only a child that still runs is ended.
+    if (windows) for (const child of children) { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }
+    else for (const {pid} of (await records()).filter(entry => entry.pid)) {
+      try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
     }
     await fs.rm(base, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
     // Every program is the sandbox command from the work folder, or a fixed system tool.
@@ -358,24 +362,31 @@ test('the system folder comes from SystemRoot and shells need it', async t => {
 
 test('output limits keep the head and the tail', async t => {
   const server = await serve(t), K = 1024;
+  // A command that ended early also has missing output. Its exit code tells the two cases apart.
+  const run = async args => {
+    const result = await server.run(args);
+    assert.equal(result.info?.exitCode, 0, result.text.slice(0, 1000));
+    assert.equal(result.info.backgroundProcesses, false);
+    return result;
+  };
   // Each block has its own letter, so the kept ranges are visible.
   const write = (name, sizes) => sizes.map(([letter, size]) => `fs.writeSync(${name === 'stdout' ? 1 : 2}, '${letter}'.repeat(${size}))`).join(';');
-  const cut = await server.run({argv: node(`const fs = require('node:fs');
+  const cut = await run({argv: node(`const fs = require('node:fs');
     ${write('stdout', [['a', 8 * K], ['b', 100001], ['c', 40 * K]])}; ${write('stderr', [['d', 4 * K], ['e', 7], ['f', 12 * K]])}`)});
   assert.deepEqual(cut.info.truncated, {stdout: true, stderr: true});
   assert.match(cut.stdout, /^a{8192}\n\[[^\]]*\b100001 bytes[^\]]*\]\nc{40960}$/);
   assert.match(cut.stderr, /^d{4096}\n\[[^\]]*\b7 bytes[^\]]*\]\nf{12288}$/);
-  const full = await server.run({argv: node(`const fs = require('node:fs'); ${write('stdout', [['a', 48 * K]])}; ${write('stderr', [['d', 16 * K]])}`)});
+  const full = await run({argv: node(`const fs = require('node:fs'); ${write('stdout', [['a', 48 * K]])}; ${write('stderr', [['d', 16 * K]])}`)});
   assert.deepEqual(full.info.truncated, {stdout: false, stderr: false});
   assert.equal(full.stdout, 'a'.repeat(48 * K));
   assert.equal(full.stderr, 'd'.repeat(16 * K));
   // Small writes wrap around the kept tail many times.
-  const small = await server.run({argv: node(`for (let i = 0; i < 20000; i++) require('node:fs').writeSync(1, String(i).padStart(6, '0') + ' ')`)});
+  const small = await run({argv: node(`for (let i = 0; i < 20000; i++) require('node:fs').writeSync(1, String(i).padStart(6, '0') + ' ')`)});
   assert.match(small.stdout, /^000000 000001 /);
   assert.ok(small.stdout.endsWith('019998 019999 '));
   assert.match(small.stdout, new RegExp(`\\b${140000 - 48 * K} bytes`));
   // 3-byte letters do not fit the limits: 2 bytes of the head and 1 byte of the tail belong to cut letters.
-  const letters = await server.run({argv: node(`process.stdout.write('한'.repeat(20000))`)});
+  const letters = await run({argv: node(`process.stdout.write('한'.repeat(20000))`)});
   assert.equal(letters.info.encoding.stdout, 'utf-8');
   assert.match(letters.stdout, new RegExp(`^한{2730}\\n\\[[^\\]]*\\b${60000 - 2730 * 3 - 13653 * 3} bytes[^\\]]*\\]\\n한{13653}$`));
 });
