@@ -550,7 +550,7 @@ Dispatch, decisions, and other events
 | SETTINGS | Settings |
 | ITEM | Other item |
 
-PAIR lines come from the pair records in `~/.arc/pairs`. A message shows only its sender and receiver, followed by its content. By default watch shortens long text to 400 characters and shows five findings; verbose shows everything. Opened, paused, resumed and ended lines name the pair. At startup, watch shows the pair events of the last ten minutes within `--tail`. A pair appears when its worktree is in scope and at least one of its roles runs on a selected platform.
+PAIR lines come from the pair records in `~/.arc/pairs`. A message shows only its sender and receiver, followed by its content. By default watch shortens long text to 400 characters and shows five findings; verbose shows everything. Opened, paused, resumed and ended lines name the pair. At startup, watch shows the pair events of the last ten minutes within `--tail`. A pair appears when its worktree is in scope and at least one of its roles runs on a selected platform. Its messages appear only when the platform of the sender is selected.
 
 In `--json` and `arc_watch_events`, pair events have `kind: "pair"` and `source: "pair"`, and add `pairId`, `pairKind`, `pairEvent` (`opened`, `message`, `paused`, `resumed` or `ended`), `seq`, `from`, `to`, `messageKind`, `result`, `reason` and `taskId`. Fields without a value are left out.
 

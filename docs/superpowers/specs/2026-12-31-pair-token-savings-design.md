@@ -1,6 +1,6 @@
 # 짝 협업 토큰 절약과 arc watch 짝 표시 설계
 
-- 상태: version 4. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)과 version 2(SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`)는 2026-12-31에 사용자가 승인했다. version 3(SHA-256 `93c9a9e52b7eb59800b5745b7a5ff227a1cd0ad421b7e94f546ba2f253b1ecfe`)과 version 4의 변경도 같은 날 사용자가 승인했다. 바뀐 부분은 "version 2의 변경", "version 3의 변경", "version 4의 변경"에 있다
+- 상태: version 5. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)과 version 2(SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`)는 2026-12-31에 사용자가 승인했다. version 3(SHA-256 `93c9a9e52b7eb59800b5745b7a5ff227a1cd0ad421b7e94f546ba2f253b1ecfe`), version 4(SHA-256 `b8cc36318821cebe1faf72e98910eb061e58140105498ec2a2d748a4d2ad962b`), version 5의 변경도 같은 날 사용자가 승인했다. 바뀐 부분은 "version 2의 변경"부터 "version 5의 변경"까지에 있다
 - 기준: `feat/direct-role-collaboration` @ `aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7`
 - 대상: `shared/skill`, `claude/skill`, `codex/skill`, `src/mcp`, `src/runtime`, `lib/watch`, `lib/prompts`, 관련 테스트와 운영 문서
 - 수준: Architectural(A2). 문서는 이 spec 하나와 plan 세 개
@@ -537,7 +537,7 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 
 **읽는 곳.** `~/.arc/pairs/<id>/pair.json`과 `messages/<seq>.json`만 읽는다. brief, 제어, relay, `seen` 파일은 열지 않는다. `pair.json`에서는 `version`, `pairId`, `kind`, `state`, `pauseReason`, `endReason`, `workflowId`, `taskId`, `cwd`, `target.realpath`, `createdAt`, `updatedAt`, `members[]`의 `role`, `part`, `platform`, `route`만 쓴다. token hash와 `agentId`는 읽어도 어디에도 넘기지 않는다. 파일은 `lib/runtime`의 `openNoFollow`로 연다. watch가 쓸 수 있는 module은 그대로다(`tests/node/watch-import-graph.test.mjs`).
 
-**대상과 시간.** `target.realpath`가 watch의 범위 안이면 보여 준다. platform을 골랐으면 구성원 중 하나라도 그 platform일 때 보여 준다. 시작할 때는 최근 10분의 일을 `--tail` 안에서 보여 준다. 10분보다 오래 열려 있던 짝은 새 일이 생길 때부터 보이고 따로 알리지 않는다. `arc_watch_events`에도 같은 event가 나온다. `paused`와 `resumed`는 전에 읽은 상태와 비교해 만든다.
+**대상과 시간.** `target.realpath`가 watch의 범위 안이면 보여 준다. platform을 골랐으면 구성원 중 하나라도 그 platform일 때 `opened`, `paused`, `resumed`, `ended` 줄을 보여 주고, 메시지는 보낸 역할의 platform을 골랐을 때만 보여 준다. 시작할 때는 최근 10분의 일을 `--tail` 안에서 보여 준다. 10분보다 오래 열려 있던 짝은 새 일이 생길 때부터 보이고 따로 알리지 않는다. `arc_watch_events`에도 같은 event가 나온다. `paused`와 `resumed`는 전에 읽은 상태와 비교해 만든다.
 
 **JSON.** `v: 1`, `kind: "pair"`, `source: "pair"`. 기존 공통 필드에 `pairId`, `pairKind`, `pairEvent`(`opened`, `message`, `paused`, `resumed`, `ended`), `seq`, `from`, `to`, `messageKind`, `result`, `reason`, `taskId`를 더한다. 값이 없으면 필드를 뺀다. `text`는 1,000 code point에서 자른다.
 
@@ -849,3 +849,11 @@ plan 2와 plan 3이 따르는 기준은 바뀌지 않는다. 두 plan이 적은 
 | 5.1 | 조건 줄의 끝 문장을 `Otherwise skip this section.`에서 `Otherwise skip to the next heading.`으로 바꾼다 | "section"을 하위 제목까지로 읽으면 `handoff.md`의 direct path 절 아래에 있는 정책 블록, Instruction fingerprint, Evidence refresh까지 건너뛸 수 있다 |
 
 규칙과 조건의 뜻은 바뀌지 않는다. plan 2와 plan 3이 따르는 기준도 그대로다.
+
+### version 5의 변경
+
+| 절 | 변경 | 이유 |
+|---|---|---|
+| 5.8 | 짝의 메시지는 보낸 역할의 platform을 골랐을 때만 보여 준다. 상태 줄의 규칙은 그대로다 | platform이 섞인 짝에서 Codex만 고른 `arc watch`에 Claude의 메시지가 나왔다 |
+
+plan 2에는 P2-T5를 더한다. plan 1과 plan 3이 따르는 기준은 바뀌지 않는다.

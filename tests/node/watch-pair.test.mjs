@@ -194,11 +194,25 @@ test('S11 only pairs of the scope and the chosen platforms appear', async t => {
   const events = await outside.w.start();
   for (let i=0;i<4;i++) events.push(...await outside.next());
   assert.deepEqual([pairs(events),warnings(events)],[[],[]]);
-  for (const [platforms,members,expected] of [[['codex'],undefined,[]],[['codex'],[member(I,{platform:'claude'}),member(T)],['opened',1]]]) {
+  for (const [platforms,members,expected] of [[['codex'],undefined,[]],[['codex'],[member(I,{platform:'claude'}),member(T)],['opened']]]) {
     const s = await watched(t,{platforms});
     await s.open(members ? {members} : {});
     await s.send(1,I,'work_done',work());
     assert.deepEqual(pairs(await s.w.start()),expected);
+  }
+});
+
+test('S11 a mixed pair shows only the messages that a chosen platform sent', async t => {
+  const members = [member(I,{platform:'codex'}),member(T,{platform:'claude'})];
+  for (const [platforms,expected] of [[['codex'],['opened',1,3]],[['claude'],['opened',2]],[['codex','claude'],['opened',1,2,3]]]) {
+    const s = await watched(t,{platforms});
+    await s.open({members});
+    await s.send(1,I,'work_done',work());
+    const events = await s.w.start();
+    await s.send(2,T,'verdict',{result:'pass',checks:[],criteria:[],findings:[],resolvedFindingIds:[]});
+    await s.send(3,I,'work_done',work());
+    events.push(...await s.next());
+    assert.deepEqual(pairs(events),expected,platforms.join());
   }
 });
 

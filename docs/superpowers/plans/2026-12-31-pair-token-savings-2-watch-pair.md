@@ -10,6 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-31-pair-token-savings-design.md`
 - version 2, SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`. version 1은 2026-12-31에 사용자가 승인했고, version 2의 변경은 이 plan의 승인 때 함께 승인받는다
+- P2-T5만 version 5(SHA-256 `57f01bca2c883af0f61a1ccebcc1b553e264e3185a48390b0a5fd1535868a261`)의 5.8절을 따른다. 사용자가 2026-12-31에 승인했다
 - 이 plan의 범위: 5.8절, 6.2절, S11, S12, S13. `arc_batch`의 입력 모양은 5.2절을 따른다.
 
 **앞선 plan:** `docs/superpowers/plans/2026-12-31-pair-token-savings-1-reference-split.md`. 이 plan은 plan 1의 commit 뒤에 시작한다.
@@ -65,6 +66,7 @@ spec이 직접 적지 않은 위험이다. 각 테스트를 해당 작업에 넣
 | B2 | P2-T2 | none | `MANIFEST.sha256`을 P2-T1과 함께 `in-task`로 바꾼다. |
 | B3 | P2-T3 | P2-T1, P2-T2 | T1의 정리 함수로 본문을 만들고, T2가 바꾼 `render.mjs`를 이어서 바꾼다. |
 | B4 | P2-T4 | P2-T3 | T3의 event 함수를 부른다. |
+| B5 | P2-T5 | P2-T4, P3-T1 | T4의 연결을 고친다. 앞 작업이 끝난 작업 폴더에서 시작한다. |
 
 ## Deferred Artifacts
 
@@ -929,6 +931,98 @@ K2는 새 import, `createWatcher`를 쓰는 CLI, `watchSnapshot`을 쓰는 관�
 
 ---
 
+## P2-T5: 짝 메시지를 보낸 역할의 platform으로 거르기
+
+**목표와 범위:** platform을 고른 `arc watch`가 다른 platform의 역할이 보낸 짝 메시지를 보여 주지 않는다(spec version 5의 5.8절, S11). 상태 줄, 화면 모양, JSON 필드, 읽는 파일은 바꾸지 않는다.
+
+**Files:**
+- 변경: `lib/watch/watcher.mjs`(`pairEvents`), `docs/harness-operation.md`, `docs/harness-operation-ko.md`
+- 테스트: `tests/node/watch-pair.test.mjs`
+- 생성물: `MANIFEST.sha256`
+
+**Parallel:**
+- Batch: B5
+- After: P2-T4, P3-T1
+- Paths: 위 Files
+- Shared: `MANIFEST.sha256`(in-task)
+- Serial reason: 공유 생성물
+
+- [x] **1단계: 실패하는 테스트.** 새 테스트를 더하고, 이전 규칙을 확인하던 기대값 하나를 바꾼다.
+
+```diff
+@@ -194,7 +194,7 @@ test('S11 only pairs of the scope and the chosen platforms appear', async t => {
+   const events = await outside.w.start();
+   for (let i=0;i<4;i++) events.push(...await outside.next());
+   assert.deepEqual([pairs(events),warnings(events)],[[],[]]);
+-  for (const [platforms,members,expected] of [[['codex'],undefined,[]],[['codex'],[member(I,{platform:'claude'}),member(T)],['opened',1]]]) {
++  for (const [platforms,members,expected] of [[['codex'],undefined,[]],[['codex'],[member(I,{platform:'claude'}),member(T)],['opened']]]) {
+     const s = await watched(t,{platforms});
+     await s.open(members ? {members} : {});
+     await s.send(1,I,'work_done',work());
+@@ -202,6 +202,20 @@ test('S11 only pairs of the scope and the chosen platforms appear', async t => {
+   }
+ });
+ 
++test('S11 a mixed pair shows only the messages that a chosen platform sent', async t => {
++  const members = [member(I,{platform:'codex'}),member(T,{platform:'claude'})];
++  for (const [platforms,expected] of [[['codex'],['opened',1,3]],[['claude'],['opened',2]],[['codex','claude'],['opened',1,2,3]]]) {
++    const s = await watched(t,{platforms});
++    await s.open({members});
++    await s.send(1,I,'work_done',work());
++    const events = await s.w.start();
++    await s.send(2,T,'verdict',{result:'pass',checks:[],criteria:[],findings:[],resolvedFindingIds:[]});
++    await s.send(3,I,'work_done',work());
++    events.push(...await s.next());
++    assert.deepEqual(pairs(events),expected,platforms.join());
++  }
++});
++
+ test('S11 read failures follow the table and leave the rest visible', async t => {
+   for (const verbose of [false,true]) {
+     const s = await watched(t,{verbose}), root = path.join(s.home,'.arc','pairs'), raw = async (id,text) => {
+```
+
+- [x] **2단계: RED 확인.** `watch-pair.test.mjs`에서 바꾼 테스트와 새 테스트만 실패한다.
+- [x] **3단계: 구현.**
+
+```diff
+@@ -390,8 +390,11 @@ export function createWatcher({options, homes, scope: initialScope, git, now, re
+       const {events,notices} = await pairIndex.scan({now:now(),history:!startup || tailCount > 0,inScope:target=>inScope(scope,target),
+         wants:record=>record.members.some(({platform})=>platforms.includes(platform))});
+       for (const {text,verboseOnly} of notices) if (verboseOnly) debug(out,text); else out.push(notice(text));
+-      for (const {ts,record,message,pairEvent} of events) out.push(clean({observedAt:stamp(),
+-        ...(message ? pairMessageEvent(record,message,{verbose}) : pairStateEvent(record,pairEvent,ts))}));
++      for (const {ts,record,message,pairEvent} of events) {
++        const event = message ? pairMessageEvent(record,message,{verbose}) : pairStateEvent(record,pairEvent,ts);
++        // State lines belong to the whole pair. A message belongs to the platform of its sender.
++        if (!event.platform || platforms.includes(event.platform)) out.push(clean({observedAt:stamp(),...event}));
++      }
+     } catch (error) {
+       if (!pairsFailed) debug(out,`pair records unreadable (${error.code ?? 'error'})`);
+       pairsFailed = true;
+```
+
+- [x] **4단계: 운영 문서.** `docs/harness-operation.md`의 `at least one of its roles runs on a selected platform.` 뒤에 `Its messages appear only when the platform of the sender is selected.`를, `docs/harness-operation-ko.md`의 `역할 중 하나라도 선택한 플랫폼에서 실행되면 표시합니다.` 뒤에 `메시지는 보낸 역할의 플랫폼을 선택했을 때만 나옵니다.`를 한 칸 띄고 더한다.
+- [x] **5단계: MANIFEST, 통과 확인, 수락과 commit.** `fix(watch): 선택하지 않은 플랫폼의 짝 메시지 숨김`
+
+**완료 기준**
+- P2-T5-C1(S11): 메시지는 보낸 역할의 platform을 골랐을 때만 나오고, 두 platform을 고르면 모두 나온다.
+- P2-T5-C2(S11): 상태 줄, 범위, 모양, JSON 필드는 이전과 같다.
+
+**필수 검사**
+
+| ID | 명령 |
+|---|---|
+| T5-K1 | NODE-TEST `tests/node/watch-pair.test.mjs tests/node/watch-watcher.test.mjs tests/node/mcp-watch.test.mjs tests/node/watch-import-graph.test.mjs` |
+| T5-K2 | NODE-TEST `tests/node/instruction-language.test.mjs tests/node/manifest.test.mjs` |
+| T5-K3 | MANIFEST-CHECK |
+
+**멈출 조건:** 위 두 테스트 밖의 기존 테스트가 실패하면 기대값을 바꾸지 않고 알린다.
+
+**실행 결과:** 2026-12-31, 짝 `pair-06dd65d4ad7d`이 수정 없이 첫 검증에서 통과했다. K1 268개, K2 163개 통과, K3 종료 코드 0.
+
+---
+
 ## 최종 검증
 
 세 plan이 모두 수락된 뒤 한 번 한다. 이 plan의 작업을 수락하는 조건이 아니다.
@@ -982,3 +1076,9 @@ plan 3이 relay의 안내 글을 바꾸므로 그 뒤에 `watch-policy.test.mjs`
 **전체 회귀:** 이 plan은 전체 회귀의 명령이나 기준을 정하지 않는다. 할지는 Orchestrator가 최종 Tester를 배정하기 전에 사용자에게 묻는다.
 
 **최종 Reviewer:** 세 plan의 작업을 모두 수락하고 최종 Tester의 일이 끝난 뒤, 독립된 Reviewer 한 명이 전체 변경을 한 번 본다. 이 plan에서는 비밀값이 새는 경로, 범위 밖 짝의 노출, 읽기 실패의 격리를 중점으로 본다.
+
+## 개정 이력
+
+| 날짜 | 변경 | 이유 |
+|---|---|---|
+| 2026-12-31 | P2-T5를 더함 | Codex만 고른 `arc watch`에 Claude의 짝 메시지가 나왔다. 사용자가 같은 날 승인했다 |
