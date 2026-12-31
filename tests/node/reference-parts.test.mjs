@@ -41,8 +41,14 @@ test('platform links state the same conditions', () => {
     for (const link of base ? links.slice(0, 1) : links) {
       let above = link - 1;
       while (lines[above] === '' || lines[above].startsWith('Shared text for this section: ')) above--;
-      assert.equal(lines[above], `Read when: ${readWhen}.${base ? '' : ' Otherwise skip this section.'}`, `${platform}/${file}`);
+      assert.equal(lines[above], `Read when: ${readWhen}.${base ? '' : ' Otherwise skip to the next heading.'}`, `${platform}/${file}`);
     }
+  }
+});
+
+test('a condition never skips past the next heading', () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) for (const name of list(`${platform}/skill/references/`)) {
+    assert.doesNotMatch(read(`${platform}/skill/references/${name}`), /skip this section/i, `${platform}/${name}`);
   }
 });
 
@@ -52,7 +58,7 @@ test('policy blocks stay outside conditional sections', () => {
     const block = lines.indexOf('[ARC role policy: contract begin]');
     assert.ok(block > 0, `${platform}/${name}`);
     const heading = lines.slice(0, block).findLastIndex(line => /^#{1,6} /.test(line));
-    assert.ok(!lines.slice(heading, block).some(line => line.endsWith('Otherwise skip this section.')), `${platform}/${name}`);
+    assert.ok(!lines.slice(heading, block).some(line => line.endsWith('Otherwise skip to the next heading.')), `${platform}/${name}`);
   }
 });
 

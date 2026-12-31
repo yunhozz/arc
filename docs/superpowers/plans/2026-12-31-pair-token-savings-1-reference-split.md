@@ -9,7 +9,7 @@
 **Tech Stack:** Markdown, Node.js ESM(`node:test`), Python `unittest`. 새 의존성은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-31-pair-token-savings-design.md`
-- version 3, SHA-256 `93c9a9e52b7eb59800b5745b7a5ff227a1cd0ad421b7e94f546ba2f253b1ecfe`. version 1, 2, 3 모두 2026-12-31에 사용자가 승인했다. version 3의 변경은 이 plan의 "개정 이력"에 있다
+- version 4, SHA-256 `b8cc36318821cebe1faf72e98910eb061e58140105498ec2a2d748a4d2ad962b`. version 1~4 모두 2026-12-31에 사용자가 승인했다. version 3과 4의 변경은 이 plan의 "개정 이력"에 있다
 - 다루는 곳: 5.1절, 6.1절, S1, S2, S3
 
 **대상:** checkout `/Users/yunho/Desktop/project/arc`, branch `feat/direct-role-collaboration`(사용자가 선택). 초안 때의 HEAD는 `aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7`이다. BASE는 그 위에 만드는 계획 문서 commit이다. 글 비교의 기준은 `aa393c0d`다.
@@ -229,6 +229,7 @@ for (const name of selected) {
 | B1 | P1-T1 | none | — |
 | B2 | P1-T2 | P1-T1 | T1이 만드는 `reference-parts.json`과 문서 읽기 함수를 쓴다. `coordination-common.md`, `SKILL.md`, golden도 함께 바꾼다. |
 | B3 | P1-T3 | P1-T2 | 같은 목록과 `SKILL.md`, golden, `instruction-language.test.mjs`를 T2의 결과 위에서 바꾼다. |
+| B4 | P1-T4 | P1-T3 | T1~T3이 넣은 조건 줄과 테스트를 바꾼다. plan 2까지 끝난 뒤 재설치 전에 한다. |
 
 ## Deferred Artifacts
 
@@ -612,6 +613,72 @@ test('policy blocks stay outside conditional sections', () => {
 
 ---
 
+## P1-T4: 건너뛰는 범위를 다음 제목까지로 정하기
+
+**목표와 범위:** platform 문서의 조건 줄 끝 문장 `Otherwise skip this section.`을 `Otherwise skip to the next heading.`으로 바꾼다. 다른 글, 조건, 제목, link, 순서는 바꾸지 않는다. T1~T3에 적힌 이전 문장은 그때의 기록이고 이 작업이 대신한다.
+
+**Files:**
+- 변경: `{claude,codex}/skill/references/`의 `coordination.md`, `handoff.md`, `pair-collaboration.md`, `{gemini,grok}/skill/references/`의 `coordination.md`, `handoff.md`(10개 파일의 70줄)
+- 테스트: `tests/node/reference-parts.test.mjs`
+- 생성물: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
+
+**Parallel:**
+- Batch: B4
+- After: P1-T3
+- Paths: 위 Files의 모든 경로
+- Shared: `MANIFEST.sha256` (in-task), `tests/node/fixtures/installed-layout-golden.json` (in-task)
+- Serial reason: T1~T3이 넣은 줄과 테스트를 바꾼다. plan 2까지 끝난 뒤에 한다.
+
+**Interfaces:**
+- Consumes: T1~T3의 조건 줄
+- Produces: 중간 측정과 plan 3이 쓰는 문서
+
+**Spec과 완료 기준:** 5.1절의 3번(version 4), S3
+
+- [x] **1단계: 실패하는 테스트.** `reference-parts.test.mjs`에서 이전 문장이 있는 두 곳(`platform links state the same conditions`, `policy blocks stay outside conditional sections`)을 새 문장으로 바꾸고 아래 테스트를 더한다.
+
+```js
+test('a condition never skips past the next heading', () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) for (const name of list(`${platform}/skill/references/`)) {
+    assert.doesNotMatch(read(`${platform}/skill/references/${name}`), /skip this section/i, `${platform}/${name}`);
+  }
+});
+```
+
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/reference-parts.test.mjs`. 기대: `platform links state the same conditions`와 새 테스트만 실패한다. 정책 블록 테스트는 새 문장이 아직 없어 통과한다.
+
+- [x] **3단계: 문장 바꾸기.** 10개 파일의 70줄에서 끝 문장만 바꾼다.
+
+- [x] **4단계: 생성물과 GREEN.** MANIFEST와 GOLDEN을 실행한 뒤 필수 검사를 모두 실행한다.
+
+**완료 기준**
+
+| ID | 기준 | spec |
+|---|---|---|
+| T4-C1 | 10개 파일의 70줄이 새 문장으로 끝나고 이전 문장은 platform 문서에 없다 | 5.1, S3 |
+| T4-C2 | 두 문장의 차이를 빼면 10개 파일이 이 작업 전과 같다. 정책 블록도 그대로다 | S1 |
+
+**필수 검사**
+
+| ID | 명령 |
+|---|---|
+| T4-K1 | NODE-TEST `tests/node/reference-parts.test.mjs tests/node/rule-pins.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs tests/node/test-scope-contract.test.mjs tests/node/installed-layout-golden.test.mjs tests/node/manifest.test.mjs` |
+| T4-K2 | PYTHON-DOCS |
+| T4-K3 | MANIFEST-CHECK |
+| T4-K4 | PINS |
+| T4-K5 | GOLDEN-CHECK |
+| T4-K6 | POLICY-CHECK |
+
+**고정해 둔 곳(찾은 근거):** `git grep`에서 이전 문장은 위 10개 파일과 `reference-parts.test.mjs`에만 있다. golden은 설치되는 문서의 해시를 담으므로 새로 만든다. 바뀌는 해시는 이 10개 문서의 것뿐이어야 한다. `rule-pins.json`에는 조건 줄이 없다.
+
+**멈출 조건:** 규칙 pin의 변경이 필요함, golden에서 10개 문서가 아닌 해시가 바뀜, 정책 블록의 글이 바뀜.
+
+**Commit:** 수락한 뒤 Orchestrator가 `docs(arc): 조건 줄이 건너뛰는 범위를 다음 제목까지로 한정`으로 만든다. 개정한 spec과 이 plan을 함께 넣는다.
+
+**실행 결과:** 2026-12-31, 짝 `pair-7c9a52f76719`이 수정 없이 첫 검증에서 통과했다. K1 354개, K2 197개 통과, K3~K6 종료 코드 0. golden에서 바뀐 해시는 이 10개 문서의 것 40개뿐이다.
+
+---
+
 ## 최종 검증
 
 세 plan의 모든 작업을 수락한 뒤 한 번 한다. 이 plan만으로는 하지 않는다.
@@ -639,3 +706,4 @@ test('policy blocks stay outside conditional sections', () => {
 | 날짜 | 바뀐 곳 | 이유 | 승인 |
 |---|---|---|---|
 | 2026-12-31 | Global Constraints, P1-T2의 파일과 1단계, T2-C2, T3-C2, spec version | `instruction-and-input-provenance`가 기준 commit에 이미 세 번 있어 "한 번만"이라는 기준을 지킬 수 없었다. 이 anchor만 원래대로 두고 테스트에 예외 하나를 넣는다 | 사용자, 2026-12-31 |
+| 2026-12-31 | P1-T4 추가, spec version | 조건 줄의 "section"이 하위 제목까지로 읽혀 필수 규칙을 건너뛸 수 있다. 다음 제목까지로 한정한다 | 사용자, 2026-12-31 |

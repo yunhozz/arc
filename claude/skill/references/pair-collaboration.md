@@ -13,35 +13,35 @@ Shared text for this section: [pair-collaboration-common.md#pair-roles](pair-col
 <a id="pair-final-stage"></a>
 ## Final-stage pairs
 
-Read when: the pair is `final-test-fix` or `review-fix`. Otherwise skip this section.
+Read when: the pair is `final-test-fix` or `review-fix`. Otherwise skip to the next heading.
 
 Shared text for this section: [pair-final-stage-common.md#pair-final-stage](pair-final-stage-common.md#pair-final-stage). It applies here exactly as if written in place.
 
 <a id="pair-without-plan"></a>
 ## Pairs without a plan
 
-Read when: the pair is for work without a plan. Otherwise skip this section.
+Read when: the pair is for work without a plan. Otherwise skip to the next heading.
 
 Shared text for this section: [pair-without-plan-common.md#pair-without-plan](pair-without-plan-common.md#pair-without-plan). It applies here exactly as if written in place.
 
 <a id="pair-questions"></a>
 ## Question pairs
 
-Read when: the pair is `draft-questions` or `review-observation`. Otherwise skip this section.
+Read when: the pair is `draft-questions` or `review-observation`. Otherwise skip to the next heading.
 
 Shared text for this section: [pair-questions-common.md#pair-questions](pair-questions-common.md#pair-questions). It applies here exactly as if written in place.
 
 <a id="pair-observation"></a>
 ### Observation pairs
 
-Read when: the pair is `review-observation`. Otherwise skip this section.
+Read when: the pair is `review-observation`. Otherwise skip to the next heading.
 
 Shared text for this section: [pair-observation-common.md#pair-observation](pair-observation-common.md#pair-observation). It applies here exactly as if written in place.
 
 <a id="pair-standalone"></a>
 ## Standalone pairs
 
-Read when: the pair runs in standalone mode. Otherwise skip this section.
+Read when: the pair runs in standalone mode. Otherwise skip to the next heading.
 
 Shared text for this section: [pair-standalone-common.md#pair-standalone](pair-standalone-common.md#pair-standalone). It applies here exactly as if written in place.
 
@@ -53,13 +53,13 @@ Shared text for this section: [pair-collaboration-common.md#pair-messages](pair-
 <a id="pair-orchestrator"></a>
 ## Orchestrator procedure
 
-Read when: Orchestrator is about to open a pair. Otherwise skip this section.
+Read when: Orchestrator is about to open a pair. Otherwise skip to the next heading.
 
 Shared text for this section: [pair-procedure-common.md#pair-orchestrator](pair-procedure-common.md#pair-orchestrator). It applies here exactly as if written in place.
 
 ### Pair trouble
 
-Read when: a pair pauses, raises an `attention` or must be cancelled, its relay stops, a call returns `relay_busy`, or a native role ends without a message. Otherwise skip this section.
+Read when: a pair pauses, raises an `attention` or must be cancelled, its relay stops, a call returns `relay_busy`, or a native role ends without a message. Otherwise skip to the next heading.
 
 Shared text for this section: [pair-trouble-common.md#pair-trouble](pair-trouble-common.md#pair-trouble). It applies here exactly as if written in place.
 

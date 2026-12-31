@@ -81,44 +81,44 @@ Generated from lib/policy/role-policy.json; do not edit this managed section man
 
 ### Management and observation tools
 
-Read when: a management or observation tool is about to be used. Otherwise skip this section.
+Read when: a management or observation tool is about to be used. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-management-common.md#coordination-management-and-observation-tools](coordination-management-common.md#coordination-management-and-observation-tools). It applies here exactly as if written in place.
 
 ## Composite Platform Role Dispatch
 
-Read when: `Mixed routing` is active. Otherwise skip this section.
+Read when: `Mixed routing` is active. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-dispatch-common.md#coordination-composite-platform-role-dispatch](coordination-dispatch-common.md#coordination-composite-platform-role-dispatch). It applies here exactly as if written in place.
 
 ### Host rules
 
-Read when: `Mixed routing` is active. Otherwise skip this section.
+Read when: `Mixed routing` is active. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-dispatch-common.md#coordination-host-rules](coordination-dispatch-common.md#coordination-host-rules). It applies here exactly as if written in place.
 
 #### Shared host rules
 
-Read when: `Mixed routing` is active. Otherwise skip this section.
+Read when: `Mixed routing` is active. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-dispatch-common.md#coordination-shared-host-rules](coordination-dispatch-common.md#coordination-shared-host-rules). It applies here exactly as if written in place.
 
 ### Bridge target rules
 
-Read when: any role runs as a bridge. Otherwise skip this section.
+Read when: any role runs as a bridge. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-bridge-common.md#coordination-bridge-target-rules](coordination-bridge-common.md#coordination-bridge-target-rules). It applies here exactly as if written in place.
 
 ### Bridge tool access
 
-Read when: a bridge Implementer or Tester is about to be prepared. Otherwise skip this section.
+Read when: a bridge Implementer or Tester is about to be prepared. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-bridge-access-common.md#coordination-bridge-tool-access](coordination-bridge-access-common.md#coordination-bridge-tool-access). It applies here exactly as if written in place.
 
 <a id="coordination-shared-dispatch-rules"></a>
 ### Shared dispatch rules
 
-Read when: `Mixed routing` is active. Otherwise skip this section.
+Read when: `Mixed routing` is active. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-dispatch-common.md#coordination-shared-dispatch-rules](coordination-dispatch-common.md#coordination-shared-dispatch-rules). It applies here exactly as if written in place.
 
@@ -126,6 +126,6 @@ Dispatch history created before an anchor move stays in the old anchor home.
 
 ### Other platforms
 
-Read when: the host or a role uses Gemini or Grok. Otherwise skip this section.
+Read when: the host or a role uses Gemini or Grok. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-other-platforms-common.md#other-platforms](coordination-other-platforms-common.md#other-platforms). It applies here exactly as if written in place.

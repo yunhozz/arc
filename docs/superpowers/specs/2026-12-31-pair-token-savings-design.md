@@ -1,6 +1,6 @@
 # 짝 협업 토큰 절약과 arc watch 짝 표시 설계
 
-- 상태: version 3. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)과 version 2(SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`)는 2026-12-31에 사용자가 승인했다. version 3의 변경도 같은 날 사용자가 승인했다. 바뀐 부분은 "version 2의 변경"과 "version 3의 변경"에 있다
+- 상태: version 4. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)과 version 2(SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`)는 2026-12-31에 사용자가 승인했다. version 3(SHA-256 `93c9a9e52b7eb59800b5745b7a5ff227a1cd0ad421b7e94f546ba2f253b1ecfe`)과 version 4의 변경도 같은 날 사용자가 승인했다. 바뀐 부분은 "version 2의 변경", "version 3의 변경", "version 4의 변경"에 있다
 - 기준: `feat/direct-role-collaboration` @ `aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7`
 - 대상: `shared/skill`, `claude/skill`, `codex/skill`, `src/mcp`, `src/runtime`, `lib/watch`, `lib/prompts`, 관련 테스트와 운영 문서
 - 수준: Architectural(A2). 문서는 이 spec 하나와 plan 세 개
@@ -160,7 +160,7 @@ M1과 R1은 다른 PC와 이전 build에서 쟀다. M1에는 기록 실수 두 �
 
 1. `claude/skill/SKILL.md`와 `codex/skill/SKILL.md`의 `Mandatory task references` 표. `coordination`, `handoff`, `pair-collaboration` 행에 파일과 조건을 적는다.
 2. 각 파일의 첫 줄
-3. platform 문서의 link 줄 바로 위. 지금 link 줄은 "applies here exactly as if written in place"라고 하므로, 조건이 없으면 모든 파일을 읽게 된다. link 줄의 글은 그대로 두고 주소만 바꾸며, 조건이 있는 절에는 그 위에 `Read when: <조건>. Otherwise skip this section.`을 더한다.
+3. platform 문서의 link 줄 바로 위. 지금 link 줄은 "applies here exactly as if written in place"라고 하므로, 조건이 없으면 모든 파일을 읽게 된다. link 줄의 글은 그대로 두고 주소만 바꾸며, 조건이 있는 절에는 그 위에 `Read when: <조건>. Otherwise skip to the next heading.`을 더한다. 건너뛰는 범위는 바로 다음 제목까지이고, 하위 제목은 자기 조건을 따른다.
 
 조건은 kind, route, platform, mode처럼 확인할 수 있는 사실만 쓴다. 해당하는지 분명하지 않으면 읽는다. 필요한 파일은 한 응답에서 함께 읽는다.
 
@@ -841,3 +841,11 @@ plan을 쓰면서 찾은 것이다. J47과 J48만 새 동작을 정하고, 나�
 | 2(S2), 5.1 | `instruction-and-input-provenance`는 세 공용 문서에 하나씩 두는 것을 허용한다 | 기준 commit `aa393c0d`에 이미 세 번 있다. 각 문서가 자기 절에 붙인 이름이고 link에는 파일 이름이 함께 있다. 다른 anchor의 기준은 그대로다 |
 
 plan 2와 plan 3이 따르는 기준은 바뀌지 않는다. 두 plan이 적은 version 2의 내용은 그대로 유효하다.
+
+### version 4의 변경
+
+| 절 | 변경 | 이유 |
+|---|---|---|
+| 5.1 | 조건 줄의 끝 문장을 `Otherwise skip this section.`에서 `Otherwise skip to the next heading.`으로 바꾼다 | "section"을 하위 제목까지로 읽으면 `handoff.md`의 direct path 절 아래에 있는 정책 블록, Instruction fingerprint, Evidence refresh까지 건너뛸 수 있다 |
+
+규칙과 조건의 뜻은 바뀌지 않는다. plan 2와 plan 3이 따르는 기준도 그대로다.

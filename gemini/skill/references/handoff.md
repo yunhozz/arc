@@ -60,14 +60,14 @@ Shared text for this section: [handoff-common.md#implementer-tdd-and-constraints
 <a id="orchestrator-direct-path-for-small-tasks"></a>
 ## Orchestrator direct path for small tasks
 
-Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip this section.
+Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip to the next heading.
 
 Shared text for this section: [handoff-direct-common.md#orchestrator-direct-path-for-small-tasks](handoff-direct-common.md#orchestrator-direct-path-for-small-tasks). It applies here exactly as if written in place.
 
 
 ### Fast gate
 
-Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip this section.
+Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip to the next heading.
 
 Shared text for this section: [handoff-direct-common.md#handoff-fast-gate](handoff-direct-common.md#handoff-fast-gate). It applies here exactly as if written in place.
 
@@ -77,7 +77,7 @@ Shared text for this section: [handoff-common.md#handoff-instruction-fingerprint
 
 ### Task envelope
 
-Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip this section.
+Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip to the next heading.
 
 Shared text for this section: [handoff-direct-common.md#handoff-task-envelope](handoff-direct-common.md#handoff-task-envelope). It applies here exactly as if written in place.
 
@@ -99,20 +99,20 @@ Generated from lib/policy/role-policy.json; do not edit this managed section man
 <a id="cooperative-cli-verification-handoff"></a>
 ## Cooperative CLI verification handoff
 
-Read when: plan work uses cooperative records. Otherwise skip this section.
+Read when: plan work uses cooperative records. Otherwise skip to the next heading.
 
 Shared text for this section: [handoff-records-common.md#cooperative-cli-verification-handoff](handoff-records-common.md#cooperative-cli-verification-handoff). It applies here exactly as if written in place.
 
 <a id="initial-implementer-assignment-through-the-cooperative-cli"></a>
 ## Initial Implementer assignment through the cooperative CLI
 
-Read when: plan work uses cooperative records. Otherwise skip this section.
+Read when: plan work uses cooperative records. Otherwise skip to the next heading.
 
 Shared text for this section: [handoff-records-common.md#initial-implementer-assignment-through-the-cooperative-cli](handoff-records-common.md#initial-implementer-assignment-through-the-cooperative-cli). It applies here exactly as if written in place.
 
 ### Plan revisions and version transitions
 
-Read when: an approved plan is revised, an assignment is ended or discarded, or a version transition is needed. Otherwise skip this section.
+Read when: an approved plan is revised, an assignment is ended or discarded, or a version transition is needed. Otherwise skip to the next heading.
 
 Shared text for this section: [handoff-revision-common.md#plan-revisions-and-version-transitions](handoff-revision-common.md#plan-revisions-and-version-transitions). It applies here exactly as if written in place.
 
