@@ -1,6 +1,6 @@
 # 짝 협업 토큰 절약과 arc watch 짝 표시 설계
 
-- 상태: version 2. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)은 2026-12-31에 사용자가 승인했다. 바뀐 부분은 "version 2의 변경"에 있고 plan 승인 때 함께 승인받는다
+- 상태: version 3. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)과 version 2(SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`)는 2026-12-31에 사용자가 승인했다. version 3의 변경도 같은 날 사용자가 승인했다. 바뀐 부분은 "version 2의 변경"과 "version 3의 변경"에 있다
 - 기준: `feat/direct-role-collaboration` @ `aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7`
 - 대상: `shared/skill`, `claude/skill`, `codex/skill`, `src/mcp`, `src/runtime`, `lib/watch`, `lib/prompts`, 관련 테스트와 운영 문서
 - 수준: Architectural(A2). 문서는 이 spec 하나와 plan 세 개
@@ -40,7 +40,7 @@
 | ID | 기준 | 확인 방법 |
 |---|---|---|
 | S1 | 나눈 공용 문서에 기준 commit의 모든 글 묶음이 정확히 한 번씩 있고, 더한 글은 5.1절에서 허용한 줄뿐이다 | 기준 commit과 묶음 단위로 비교하는 일회성 스크립트. 빠짐 0, 중복 0, 허용 밖 추가 0 |
-| S2 | 기준 anchor가 전체 공용 문서에 정확히 한 번씩 있고, 옮기는 commit에서 규칙 pin은 최대 3개의 주소만 바뀐다 | `tests/node/rule-pins.test.mjs`, anchor 확인 |
+| S2 | 기준 anchor가 전체 공용 문서에 정확히 한 번씩 있고(`instruction-and-input-provenance`만 기준 commit과 같이 `coordination`, `handoff-prep`, `planning` 공용 문서에 하나씩 모두 세 번), 옮기는 commit에서 규칙 pin은 최대 3개의 주소만 바뀐다 | `tests/node/rule-pins.test.mjs`, anchor 확인 |
 | S3 | 나눈 파일마다 읽는 조건이 `SKILL.md` 표, 파일 첫 줄, platform 문서의 link 앞에 있고 서로 같다 | 관련 문서 테스트와 `test_harness_contract.py` |
 | S4 | `arc_batch`가 5.2절의 입력, 출력, 멈춤, 금지 규칙을 지킨다 | `tests/node/mcp-tools.test.mjs`의 새 항목 |
 | S5 | `prepare`가 있는 native `on-demand` 구성원을 relay가 준비하고 `start_member`에 `dispatchId`를 싣는다 | 짝 runtime 테스트 |
@@ -154,7 +154,7 @@ M1과 R1은 다른 PC와 이전 build에서 쟀다. M1에는 기록 실수 두 �
 
 1. 각 파일의 제목과 첫 줄 `Read when: <조건>.`
 2. 나뉜 절의 원래 자리에 두는 한 줄 `For Gemini and Grok, see [other platforms](coordination-other-platforms-common.md).`처럼 주소만 알리는 문장. 옮긴 글의 "above", "below"가 다른 파일을 가리키게 되는 곳과 `cooperative-cli-revision.md`에도 주소 문장을 하나씩, 모두 세 개까지 둔다
-3. 나뉜 뒤 새로 필요한 제목. 기준 anchor는 원래 글이 있는 파일로 함께 옮기고, 두 파일에 두지 않는다.
+3. 나뉜 뒤 새로 필요한 제목. 기준 anchor는 원래 글이 있는 파일로 함께 옮기고, 두 파일에 두지 않는다. `instruction-and-input-provenance`는 기준 commit에서 이미 세 문서에 하나씩 있으므로 그대로 둔다.
 
 **읽는 조건을 두는 곳.** 세 곳의 조건은 같은 글을 쓴다.
 
@@ -833,3 +833,11 @@ plan을 쓰면서 찾은 것이다. J47과 J48만 새 동작을 정하고, 나�
 | 5.4, 8 | 시작 전의 native dispatch 취소(J48) | relay가 준비를 맡으면서 새로 생긴 경우다 |
 | 5.8 | Codex의 도구 실패 | `normalize-codex.mjs`에는 도구 실패를 만드는 코드가 없다 |
 | 6.3, 6.4 | 파일 목록 | agent 파일과 plan 3의 규칙 pin은 바뀌지 않고, 고정 목록을 가진 테스트가 빠져 있었다 |
+
+### version 3의 변경
+
+| 절 | 변경 | 이유 |
+|---|---|---|
+| 2(S2), 5.1 | `instruction-and-input-provenance`는 세 공용 문서에 하나씩 두는 것을 허용한다 | 기준 commit `aa393c0d`에 이미 세 번 있다. 각 문서가 자기 절에 붙인 이름이고 link에는 파일 이름이 함께 있다. 다른 anchor의 기준은 그대로다 |
+
+plan 2와 plan 3이 따르는 기준은 바뀌지 않는다. 두 plan이 적은 version 2의 내용은 그대로 유효하다.

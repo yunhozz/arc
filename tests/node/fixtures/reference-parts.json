@@ -32,5 +32,31 @@
       "file": "pair-standalone-common.md",
       "readWhen": "the pair runs in standalone mode"
     }
+  ],
+  "coordination": [
+    {
+      "file": "coordination-common.md",
+      "readWhen": "the first role assignment is next"
+    },
+    {
+      "file": "coordination-management-common.md",
+      "readWhen": "a management or observation tool is about to be used"
+    },
+    {
+      "file": "coordination-dispatch-common.md",
+      "readWhen": "`Mixed routing` is active"
+    },
+    {
+      "file": "coordination-bridge-common.md",
+      "readWhen": "any role runs as a bridge"
+    },
+    {
+      "file": "coordination-bridge-access-common.md",
+      "readWhen": "a bridge Implementer or Tester is about to be prepared"
+    },
+    {
+      "file": "coordination-other-platforms-common.md",
+      "readWhen": "the host or a role uses Gemini or Grok"
+    }
   ]
 }

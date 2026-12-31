@@ -1,6 +1,8 @@
 <a id="role-assignment-and-coordination"></a>
 # Role assignment and coordination
 
+Read when: the first role assignment is next.
+
 Shared text for this section: [coordination-common.md#role-assignment-and-coordination](coordination-common.md#role-assignment-and-coordination). It applies here exactly as if written in place.
 
 <a id="ownership"></a>
@@ -77,29 +79,53 @@ Generated from lib/policy/role-policy.json; do not edit this managed section man
 - [platform.grok] Role restrictions are prompt-level contracts, not a filesystem sandbox. Grok sandboxing, native tool restriction fields, observer hooks and Git guards are unverified, and Grok may continue without its sandbox. Use only available authorized tools; ARC disables Grok Claude compatibility (agents, skills, rules in config.toml; also MCPs and hooks for bridge children), but whether Grok sessions honor these settings is unverified.
 [ARC role policy: contract end]
 
+### Management and observation tools
+
+Read when: a management or observation tool is about to be used. Otherwise skip this section.
+
+Shared text for this section: [coordination-management-common.md#coordination-management-and-observation-tools](coordination-management-common.md#coordination-management-and-observation-tools). It applies here exactly as if written in place.
+
 ## Composite Platform Role Dispatch
 
-Shared text for this section: [coordination-common.md#coordination-composite-platform-role-dispatch](coordination-common.md#coordination-composite-platform-role-dispatch). It applies here exactly as if written in place.
+Read when: `Mixed routing` is active. Otherwise skip this section.
+
+Shared text for this section: [coordination-dispatch-common.md#coordination-composite-platform-role-dispatch](coordination-dispatch-common.md#coordination-composite-platform-role-dispatch). It applies here exactly as if written in place.
 
 ### Host rules
 
-Shared text for this section: [coordination-common.md#coordination-host-rules](coordination-common.md#coordination-host-rules). It applies here exactly as if written in place.
+Read when: `Mixed routing` is active. Otherwise skip this section.
+
+Shared text for this section: [coordination-dispatch-common.md#coordination-host-rules](coordination-dispatch-common.md#coordination-host-rules). It applies here exactly as if written in place.
 
 #### Shared host rules
 
-Shared text for this section: [coordination-common.md#coordination-shared-host-rules](coordination-common.md#coordination-shared-host-rules). It applies here exactly as if written in place.
+Read when: `Mixed routing` is active. Otherwise skip this section.
+
+Shared text for this section: [coordination-dispatch-common.md#coordination-shared-host-rules](coordination-dispatch-common.md#coordination-shared-host-rules). It applies here exactly as if written in place.
 
 ### Bridge target rules
 
-Shared text for this section: [coordination-common.md#coordination-bridge-target-rules](coordination-common.md#coordination-bridge-target-rules). It applies here exactly as if written in place.
+Read when: any role runs as a bridge. Otherwise skip this section.
+
+Shared text for this section: [coordination-bridge-common.md#coordination-bridge-target-rules](coordination-bridge-common.md#coordination-bridge-target-rules). It applies here exactly as if written in place.
 
 ### Bridge tool access
 
-Shared text for this section: [coordination-common.md#coordination-bridge-tool-access](coordination-common.md#coordination-bridge-tool-access). It applies here exactly as if written in place.
+Read when: a bridge Implementer or Tester is about to be prepared. Otherwise skip this section.
+
+Shared text for this section: [coordination-bridge-access-common.md#coordination-bridge-tool-access](coordination-bridge-access-common.md#coordination-bridge-tool-access). It applies here exactly as if written in place.
 
 <a id="coordination-shared-dispatch-rules"></a>
 ### Shared dispatch rules
 
-Shared text for this section: [coordination-common.md#coordination-shared-dispatch-rules](coordination-common.md#coordination-shared-dispatch-rules). It applies here exactly as if written in place.
+Read when: `Mixed routing` is active. Otherwise skip this section.
+
+Shared text for this section: [coordination-dispatch-common.md#coordination-shared-dispatch-rules](coordination-dispatch-common.md#coordination-shared-dispatch-rules). It applies here exactly as if written in place.
 
 Grok host readiness was verified with Grok 1.0.89. The live measurement covered per-call runtime approvals, sandbox write denials, supervisor survival and native spawn. Target-home denial was measured with the equivalent Seatbelt rule in a user shell. Live bridge-child execution and profile model application remain unverified. Hold unavailable routes. Dispatch history created before an anchor move stays in the old anchor home. This is a measurement, not support: ARC does not run in a Grok session in this release.
+
+### Other platforms
+
+Read when: the host or a role uses Gemini or Grok. Otherwise skip this section.
+
+Shared text for this section: [coordination-other-platforms-common.md#other-platforms](coordination-other-platforms-common.md#other-platforms). It applies here exactly as if written in place.

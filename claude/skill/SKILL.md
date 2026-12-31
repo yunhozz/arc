@@ -49,7 +49,7 @@ Orchestrator and assigned roles read applicable references before dependent deci
 
 | Reference | Required before and scope |
 |---|---|
-| [coordination](references/coordination.md) | Before the first specialist creation or assignment and related coordination decisions; roles, briefs, adapters, models, context discipline |
+| [coordination](references/coordination.md) | Before the first specialist creation or assignment and related coordination decisions; roles, briefs, adapters, models, context discipline. Shared files: `coordination-common.md`: the first role assignment is next; `coordination-management-common.md`: a management or observation tool is about to be used; `coordination-dispatch-common.md`: `Mixed routing` is active; `coordination-bridge-common.md`: any role runs as a bridge; `coordination-bridge-access-common.md`: a bridge Implementer or Tester is about to be prepared; `coordination-other-platforms-common.md`: the host or a role uses Gemini or Grok |
 | [limits](references/limits.md), installed `limits.toml` | Before the first specialist creation; capacity, reservations, active ledger |
 | [planning](references/planning.md) | Design/plan-depth judgments; spec/plan drafting, approval, first save; dependency/readiness decisions before assignment |
 | [handoff](references/handoff.md) | Every Implementer first start/restart; Orchestrator preparation and first direct edit. Implementer trusts verified brief and reads cited sections only |

@@ -9,7 +9,7 @@
 **Tech Stack:** Markdown, Node.js ESM(`node:test`), Python `unittest`. 새 의존성은 없다.
 
 **Spec:** `docs/superpowers/specs/2026-12-31-pair-token-savings-design.md`
-- version 2, SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`. version 1은 2026-12-31에 사용자가 승인했고, version 2의 변경은 이 plan의 승인 때 함께 승인받는다
+- version 3, SHA-256 `93c9a9e52b7eb59800b5745b7a5ff227a1cd0ad421b7e94f546ba2f253b1ecfe`. version 1, 2, 3 모두 2026-12-31에 사용자가 승인했다. version 3의 변경은 이 plan의 "개정 이력"에 있다
 - 다루는 곳: 5.1절, 6.1절, S1, S2, S3
 
 **대상:** checkout `/Users/yunho/Desktop/project/arc`, branch `feat/direct-role-collaboration`(사용자가 선택). 초안 때의 HEAD는 `aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7`이다. BASE는 그 위에 만드는 계획 문서 commit이다. 글 비교의 기준은 `aa393c0d`다.
@@ -26,7 +26,7 @@
 
 - 옮기는 글은 한 글자도 고치지 않는다. 예외는 link의 파일 이름뿐이다.
 - 더할 수 있는 글은 "더하는 글" 표에 있는 것뿐이다.
-- 기준 anchor(`<a id="...">`)는 원래 글이 있는 파일로 함께 옮기고, 공용 문서 전체에 한 번만 둔다.
+- 기준 anchor(`<a id="...">`)는 원래 글이 있는 파일로 함께 옮기고, 공용 문서 전체에 한 번만 둔다. `instruction-and-input-provenance`만 기준 commit과 같이 `coordination-common.md`, `handoff-prep-common.md`, `planning-common.md`에 하나씩 둔다.
 - 규칙 pin은 `RP-966`, `RP-975`, `RP-1109`의 주소만 바꾼다. 네 번째가 필요해지면 멈춘다.
 - 조건은 `SKILL.md` 표, 파일의 첫 줄, platform 문서의 link 앞에서 같은 글이다.
 - 저장소에 들어가는 문서 문구는 영어다. `claude/` 아래의 문서에는 다른 platform의 이름을 새로 넣지 않는다(`Gemini`, `Grok`은 허용된다. `tests/test_claude_payload.py:438`).
@@ -432,7 +432,7 @@ test('links to split files resolve on every platform', () => {
 **Files:**
 - 새 파일: `shared/skill/references/`의 `coordination-management-common.md`, `coordination-dispatch-common.md`, `coordination-bridge-common.md`, `coordination-bridge-access-common.md`, `coordination-other-platforms-common.md`
 - 변경: `shared/skill/references/{coordination,commit,verification}-common.md`, `{claude,codex,gemini,grok}/skill/references/coordination.md`, `{claude,codex}/skill/SKILL.md`
-- 테스트: `tests/node/fixtures/reference-parts.json`, `tests/node/fixtures/rule-pins.json`, `tests/node/parallel-plan-contract.test.mjs`, `tests/node/grok-install.test.mjs`, `tests/node/instruction-language.test.mjs`
+- 테스트: `tests/node/reference-parts.test.mjs`, `tests/node/fixtures/reference-parts.json`, `tests/node/fixtures/rule-pins.json`, `tests/node/parallel-plan-contract.test.mjs`, `tests/node/grok-install.test.mjs`, `tests/node/instruction-language.test.mjs`
 - 생성물: `tests/node/fixtures/installed-layout-golden.json`, `MANIFEST.sha256`
 
 **Parallel:**
@@ -448,19 +448,31 @@ test('links to split files resolve on every platform', () => {
 
 **Spec과 완료 기준:** S1, S2, S3의 배정 부분
 
-- [ ] **1단계: 실패하는 테스트.**
+- [x] **1단계: 실패하는 테스트.**
   - `reference-parts.json`에 `coordination`을 더한다. 순서는 `coordination`, `coordination-management`, `coordination-dispatch`, `coordination-bridge`, `coordination-bridge-access`, `coordination-other-platforms`이다. 이 순서면 뒤 네 파일의 `###` 절이 `## Composite Platform Role Dispatch` 안에 이어져 `composite-instructions.test.mjs`가 그대로 통과한다.
   - `parallel-plan-contract.test.mjs`: 26, 100, 110행의 파일을 `coordination-bridge-common.md`로 바꾼다. 46행 테스트는 두 부정·긍정 검사(50-51행)를 `coordination-dispatch-common.md`에서, 52-54행을 `coordination-bridge-common.md`에서 읽는다.
   - `grok-install.test.mjs:256`: `coordination-dispatch-common.md`를 읽는다(`run Configure again`은 389행의 글이다).
   - `instruction-language.test.mjs`: 새 파일 5개를 더한다.
+  - `reference-parts.test.mjs`의 anchor 테스트에 예외 하나만 넣는다. 다른 anchor가 겹치면 지금처럼 실패해야 한다.
 
-- [ ] **2단계: RED 확인.** NODE-TEST `tests/node/reference-parts.test.mjs tests/node/parallel-plan-contract.test.mjs`. 기대: 새 파일의 `ENOENT`로 실패.
+```js
+test('each anchor of a split file exists once in the shared references', () => {
+  // Three shared references each name their own section this way.
+  const sections = {'instruction-and-input-provenance': ['coordination-common.md', 'handoff-prep-common.md', 'planning-common.md']};
+  const holders = id => list(shared).flatMap(name => anchorsOf(read(shared + name)).filter(other => other === id).map(() => name)).sort();
+  for (const file of splitFiles) for (const id of anchorsOf(read(shared + file))) {
+    assert.deepEqual(holders(id), sections[id] ?? [file], `${file}#${id}`);
+  }
+});
+```
 
-- [ ] **3단계: 글 옮기기.** T1의 4단계와 같은 방법으로 대응표를 따른다. 30행은 T1이 바꾼 주소를 유지한다. 옮긴 글 안의 `#bridge-commit-window`(338행)는 같은 파일이라 그대로 둔다. 다른 옮긴 link는 이미 파일 이름이 있다. 28행은 바꾸지 않는다.
+- [x] **2단계: RED 확인.** NODE-TEST `tests/node/reference-parts.test.mjs tests/node/parallel-plan-contract.test.mjs`. 기대: 새 파일의 `ENOENT`로 실패.
 
-- [ ] **4단계: 다른 문서의 주소.** `commit-common.md:45,51` → `coordination-bridge-common.md`, `verification-common.md:27,125` → `coordination-bridge-access-common.md`.
+- [x] **3단계: 글 옮기기.** T1의 4단계와 같은 방법으로 대응표를 따른다. 30행은 T1이 바꾼 주소를 유지한다. 옮긴 글 안의 `#bridge-commit-window`(338행)는 같은 파일이라 그대로 둔다. 다른 옮긴 link는 이미 파일 이름이 있다. 28행은 바꾸지 않는다.
 
-- [ ] **5단계: platform 문서 네 개.** 행은 `claude`, `gemini`, `grok` / `codex` 순서다.
+- [x] **4단계: 다른 문서의 주소.** `commit-common.md:45,51` → `coordination-bridge-common.md`, `verification-common.md:27,125` → `coordination-bridge-access-common.md`.
+
+- [x] **5단계: platform 문서 네 개.** 행은 `claude`, `gemini`, `grok` / `codex` 순서다.
 
 | 절 | 행 | 새 파일 |
 |---|---|---|
@@ -475,20 +487,20 @@ test('links to split files resolve on every platform', () => {
   - 정책 블록의 끝 표시와 `## Composite Platform Role Dispatch` 사이에 `### Management and observation tools`와 `coordination-management-common.md#coordination-management-and-observation-tools` link를 더한다.
   - 파일 끝에 `### Other platforms`와 `coordination-other-platforms-common.md#other-platforms` link를 더한다.
 
-- [ ] **6단계: `SKILL.md`.** `claude`와 `codex`의 52행 끝에 T1과 같은 모양으로 `. Shared files: ...`를 더한다.
+- [x] **6단계: `SKILL.md`.** `claude`와 `codex`의 52행 끝에 T1과 같은 모양으로 `. Shared files: ...`를 더한다.
 
-- [ ] **7단계: 규칙 pin.** `rule-pins.json`의 `text`에서 파일 이름만 바꾼다. `RP-966`, `RP-975`(14094, 14231행) → `coordination-bridge-access-common.md`, `RP-1109`(16188행) → `coordination-bridge-common.md`. `git diff --numstat tests/node/fixtures/rule-pins.json`은 `3	3`이어야 한다.
+- [x] **7단계: 규칙 pin.** `rule-pins.json`의 `text`에서 파일 이름만 바꾼다. `RP-966`, `RP-975`(14094, 14231행) → `coordination-bridge-access-common.md`, `RP-1109`(16188행) → `coordination-bridge-common.md`. `git diff --numstat tests/node/fixtures/rule-pins.json`은 `3	3`이어야 한다.
 
-- [ ] **8단계: 생성물.** MANIFEST, GOLDEN.
+- [x] **8단계: 생성물.** MANIFEST, GOLDEN.
 
-- [ ] **9단계: GREEN 확인.** 아래 필수 검사를 모두 실행한다.
+- [x] **9단계: GREEN 확인.** 아래 필수 검사를 모두 실행한다.
 
 **완료 기준**
 
 | ID | 기준 | spec |
 |---|---|---|
 | T2-C1 | `pair`와 `coordination` 비교의 모든 수가 0 | S1 |
-| T2-C2 | anchor가 하나씩 있고, 규칙 pin은 위 3개의 주소만 바뀐다 | S2 |
+| T2-C2 | anchor가 하나씩 있고(`instruction-and-input-provenance`만 세 문서에 하나씩), 규칙 pin은 위 3개의 주소만 바뀐다 | S2 |
 | T2-C3 | 6개 파일의 조건이 세 곳에서 같다. `gemini`와 `grok`은 첫 줄과 link 앞에서 같다 | S3 |
 
 **필수 검사**
@@ -506,6 +518,8 @@ test('links to split files resolve on every platform', () => {
 **고정해 둔 곳(찾은 근거):** `parallel-plan-contract.test.mjs:26-27,49-54,100,110`, `grok-install.test.mjs:255-257`, `composite-instructions.test.mjs:17,71,107-160,193-208`(합친 글과 `#composite-platform-role-dispatch`), `rule-pins.json`(`RP-074`, `RP-966`, `RP-975`, `RP-1109`), `test_claude_payload.py:387-392`(`##` 제목 목록. 더하는 제목은 `###`라 그대로), `:444-457`(다른 platform의 이름), golden, `MANIFEST.sha256:304`.
 
 **멈출 조건:** 규칙 pin 3개 밖의 변경이 필요함, `composite-instructions.test.mjs`를 고쳐야 통과함, 그리고 T1의 멈출 조건.
+
+**실행 결과:** 2026-12-31, 첫 짝 `pair-343cc61333b1`은 anchor 기준의 충돌로 멈췄고, 기준을 개정한 뒤 짝 `pair-2a93b2b71be3`이 첫 검증에서 통과했다. K1의 모든 집계 0, K2 391개, K3 197개 통과, K4~K7 종료 코드 0.
 
 ---
 
@@ -574,7 +588,7 @@ test('policy blocks stay outside conditional sections', () => {
 | ID | 기준 | spec |
 |---|---|---|
 | T3-C1 | 세 묶음 모두 비교의 모든 수가 0 | S1 |
-| T3-C2 | anchor가 하나씩 있고, T3에서 `rule-pins.json`은 바뀌지 않는다. 세 작업을 합쳐 pin의 변경은 3개다 | S2 |
+| T3-C2 | anchor가 하나씩 있고(`instruction-and-input-provenance`만 세 문서에 하나씩), T3에서 `rule-pins.json`은 바뀌지 않는다. 세 작업을 합쳐 pin의 변경은 3개다 | S2 |
 | T3-C3 | 19개 파일의 조건이 세 곳에서 같다 | S3 |
 | T3-C4 | 네 platform의 정책 블록이 조건이 있는 절 밖에 있고 글이 그대로다 | S1, S3 |
 
@@ -617,3 +631,9 @@ test('policy blocks stay outside conditional sections', () => {
 - **trigger의 임시 판단:** 여러 테스트가 함께 쓰는 fixture 도구(`effective-doc.mjs`)와 생성물이 바뀌므로 해당한다고 본다. 대신할 검사는 이 도구를 쓰는 테스트 전부(위 목록과 두 계약 테스트), GOLDEN-CHECK, MANIFEST-CHECK다. 도구의 출력은 문서 테스트만 쓰기 때문이다.
 - **최종 행동 확인:** 이 plan에는 없다. 문서만 바뀌고 실행되는 동작이 없다. 읽은 글자의 감소는 중간 측정 I1과 I2가, 실제 흐름은 spec 9절의 측정이 확인한다.
 - **전체 회귀:** 최종 Tester를 배정하기 전에 Orchestrator가 사용자에게 할지 묻는다. 이 plan은 명령이나 기준을 정하지 않는다.
+
+## 개정 이력
+
+| 날짜 | 바뀐 곳 | 이유 | 승인 |
+|---|---|---|---|
+| 2026-12-31 | Global Constraints, P1-T2의 파일과 1단계, T2-C2, T3-C2, spec version | `instruction-and-input-provenance`가 기준 commit에 이미 세 번 있어 "한 번만"이라는 기준을 지킬 수 없었다. 이 anchor만 원래대로 두고 테스트에 예외 하나를 넣는다 | 사용자, 2026-12-31 |

@@ -253,7 +253,7 @@ test('grok coordination says run Configure again', async t => {
   const references = path.join(context.userHome, '.grok/skills/arc/references');
   const coordination = fs.readFileSync(path.join(references, 'coordination.md'), 'utf8');
   assert.match(coordination, /\]\(coordination-common\.md#/);
-  const effective = coordination + fs.readFileSync(path.join(references, 'coordination-common.md'), 'utf8');
+  const effective = coordination + fs.readFileSync(path.join(references, 'coordination-dispatch-common.md'), 'utf8');
   assert.equal(effective.match(/run Configure again/g)?.length, 1);
 });
 

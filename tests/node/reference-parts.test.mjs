@@ -47,9 +47,11 @@ test('platform links state the same conditions', () => {
 });
 
 test('each anchor of a split file exists once in the shared references', () => {
-  const all = list(shared).flatMap(name => anchorsOf(read(shared + name)));
+  // Three shared references each name their own section this way.
+  const sections = {'instruction-and-input-provenance': ['coordination-common.md', 'handoff-prep-common.md', 'planning-common.md']};
+  const holders = id => list(shared).flatMap(name => anchorsOf(read(shared + name)).filter(other => other === id).map(() => name)).sort();
   for (const file of splitFiles) for (const id of anchorsOf(read(shared + file))) {
-    assert.equal(all.filter(other => other === id).length, 1, `${file}#${id}`);
+    assert.deepEqual(holders(id), sections[id] ?? [file], `${file}#${id}`);
   }
 });
 
