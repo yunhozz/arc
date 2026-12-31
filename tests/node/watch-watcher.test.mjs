@@ -282,7 +282,7 @@ test('AC-W44 SKILL and PLUGIN follow the gate and masking',async t=>{
   }
   s.append(file,[claudeTool(id,s.wt,'Skill',{skill:'outside'}),claudeTool(id,s.wt,'mcp__plugin_p_srv__t',{})]);
   assert.equal(content(await s.w.tick()).filter(e=>e.kind==='tool').length,0);
-  assert.deepEqual(WATCH_KINDS,['session','settings','turn_start','turn_end','turn_failed','user','prompt','agent','reasoning','command','tool','tool_failed','file_change','file_create','file_delete','spawn','approval','dispatch','error','other','notice']);
+  assert.deepEqual(WATCH_KINDS,['session','settings','turn_start','turn_end','turn_failed','user','prompt','agent','reasoning','command','tool','tool_failed','file_change','file_create','file_delete','spawn','approval','dispatch','pair','error','other','notice']);
 });
 
 // Without a fresh cwd check, a new worktree leaks until the periodic scope refresh.

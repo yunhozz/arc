@@ -423,7 +423,7 @@ K2의 파일은 두 정규화 함수와 `renderJson`을 직접 import한다.
 
 **Spec과 AC:** 5.8절의 화면 1과 2, "표시 규칙", "JSON". S11
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/watch-pair.test.mjs`를 만든다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/watch-pair.test.mjs`를 만든다.
 
 ```js
 import test from 'node:test';
@@ -530,11 +530,11 @@ test('S12 pair text goes through the same masking', () => {
 - `watch-render.test.mjs:66`의 표에 `['pair','PAIR']`를, 292행의 표에 `[{kind:'pair'},'1;38;5;223','PAIR']`를 더한다.
 - `watch-watcher.test.mjs:267`의 목록에서 `'dispatch'` 뒤에 `'pair'`를 넣는다.
 
-- [ ] **2단계: 실패를 확인한다.** P2-T3-K1을 실행한다. 기대: `pair.mjs`를 찾지 못해 새 파일이 실패하고, 고친 기존 테스트 세 개가 실패한다.
+- [x] **2단계: 실패를 확인한다.** P2-T3-K1을 실행한다. 기대: `pair.mjs`를 찾지 못해 새 파일이 실패하고, 고친 기존 테스트 세 개가 실패한다.
 
-- [ ] **3단계: `lib/watch/model.mjs`.** `WATCH_KINDS`의 `'dispatch'` 뒤에 `'pair'`를 넣고 두 한도를 더한다. `WatchEvent` 주석에는 `source`의 `'pair'`, 5.8절의 새 필드 열 개, `lines`(human output only, never JSON)를 적는다.
+- [x] **3단계: `lib/watch/model.mjs`.** `WATCH_KINDS`의 `'dispatch'` 뒤에 `'pair'`를 넣고 두 한도를 더한다. `WatchEvent` 주석에는 `source`의 `'pair'`, 5.8절의 새 필드 열 개, `lines`(human output only, never JSON)를 적는다.
 
-- [ ] **4단계: `lib/watch/pair.mjs`.** 본문 줄은 아래 표대로 만든다. "글"은 `sanitizeMessage`로 정리해 줄로 나누고 빈 줄을 뺀다. 나머지 줄은 `sanitizeText`로 정리한다. 글 하나와 줄 하나마다 기본에서 `pairTextMax`로 자르고 verbose에서는 자르지 않는다. 형식이 맞지 않는 값은 건너뛰고 예외를 던지지 않는다.
+- [x] **4단계: `lib/watch/pair.mjs`.** 본문 줄은 아래 표대로 만든다. "글"은 `sanitizeMessage`로 정리해 줄로 나누고 빈 줄을 뺀다. 나머지 줄은 `sanitizeText`로 정리한다. 글 하나와 줄 하나마다 기본에서 `pairTextMax`로 자르고 verbose에서는 자르지 않는다. 형식이 맞지 않는 값은 건너뛰고 예외를 던지지 않는다.
 
 | kind | 줄 |
 |---|---|
@@ -576,7 +576,7 @@ export function pairMessageEvent(record, message, {verbose = false} = {}) {
 }
 ```
 
-- [ ] **5단계: `lib/watch/render.mjs`.** `tagColor`에 `pair:'1;38;5;223'`, `kindTag`에 `pair:'PAIR'`를 더한다. `renderJson`의 `fields`에는 `'pairId','pairKind','pairEvent','seq','from','to','messageKind','result','reason','taskId'`를 더한다. `renderHuman`에서는 `roleBadge`를 정의한 뒤(101행) 아래를 넣는다.
+- [x] **5단계: `lib/watch/render.mjs`.** `tagColor`에 `pair:'1;38;5;223'`, `kindTag`에 `pair:'PAIR'`를 더한다. `renderJson`의 `fields`에는 `'pairId','pairKind','pairEvent','seq','from','to','messageKind','result','reason','taskId'`를 더한다. `renderHuman`에서는 `roleBadge`를 정의한 뒤(101행) 아래를 넣는다.
 
 ```js
   if (event.kind === 'pair') {
@@ -593,7 +593,7 @@ export function pairMessageEvent(record, message, {verbose = false} = {}) {
 
 `pairResultColors`는 `PASS` `32`, `FAIL` `31`, `ESCALATE` `31`, `HOLD` `33`인 Map이다. 본문과 화살표에는 색을 넣지 않는다. 사용자가 색을 고를 때 본 화면이 그랬다.
 
-- [ ] **6단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0.
+- [x] **6단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0.
 
 **완료 기준**
 
@@ -620,6 +620,8 @@ K2의 파일은 `WATCH_KINDS`, `WATCH_LIMITS`, `renderHuman`이나 import 규칙
 **멈출 조건:** 화면 1이나 2를 맞추려면 확정된 문구, 색, 화살표를 바꿔야 하는 경우
 
 **Commit:** 수락한 뒤 Orchestrator가 `feat(watch): 짝 메시지의 PAIR 표시와 JSON 필드 추가`로 만든다.
+
+**실행 결과:** 2026-12-31, 짝 `pair-7b74bbe68913`이 수정 없이 첫 검증에서 통과했다. K1 310개, K2 173개 통과, K3 종료 코드 0. 형식이 깨진 메시지를 확인하는 테스트 하나를 계획의 테스트에 더했다.
 
 ---
 
