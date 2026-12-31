@@ -58,6 +58,21 @@ test('messages must be complete and consistent',()=>{
  assert.deepEqual(messageProblems({pair:deferred,role:T,seq:2,kind:'verdict',body:verdict('pass',{criteria:[{id:'C1',verdict:'unverified',evidence:'final'}]}).body}),[]);
 });
 
+test('a passing verdict accepts proven or unverified, but never unmet, for a deferred criterion',()=>{
+ const turn={...pairRecord().turn,seq:2,actor:T,next:'verify'};
+ const criteria=[{id:'C1',text:'code'},{id:'C2',text:'screen',deferToFinal:true}];
+ const problems=(result,c1,c2,over={})=>messageProblems({pair:pairRecord({criteria,turn,...over}),role:T,seq:2,kind:'verdict',
+  body:verdict(result,{criteria:[{id:'C1',verdict:c1,evidence:'x'},{id:'C2',verdict:c2,evidence:'x'}]}).body}).filter(item=>item.field==='criteria');
+ for(const c2 of ['proven','unverified'])assert.deepEqual(problems('pass','proven',c2),[],c2);
+ const [unmet,...rest]=problems('pass','proven','unmet');
+ assert.equal(rest.length,0);assert.match(unmet?.expected??'',/on pass every criterion is proven, except that C2 may be unverified$/);
+ for(const c1 of ['unmet','unverified'])assert.equal(problems('pass',c1,'unverified').length,1,c1);
+ for(const c2 of ['proven','unmet','unverified'])assert.deepEqual(problems('fail','unmet',c2),[],c2);
+ const final={kind:'final-test-fix'};
+ assert.deepEqual(problems('pass','proven','proven',final),[]);
+ for(const c2 of ['unmet','unverified'])assert.match(problems('pass','proven',c2,final)[0]?.expected??'',/on pass every criterion is proven$/,c2);
+});
+
 test('the last complete block wins and partner text stays data',()=>{
  const block=value=>`<!-- arc-pair-message:begin -->\n${value}\n<!-- arc-pair-message:end -->`;
  const good=JSON.stringify({kind:'hold',seq:2,body:{reason:'environment_blocked',detail:'text <!-- arc-pair-message:begin -->',needs:'n'}});

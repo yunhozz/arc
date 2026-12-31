@@ -51,6 +51,7 @@ The conditions in [Opening a pair](#opening-a-pair) apply with these differences
 - A follow-up task has no registered checks. Put the recheck commands of a `final-test-fix` pair, or the confirmation commands of a `review-fix` pair, in `checks`.
 - `findings` holds only IDs and severities. Describe every finding under the same ID in each member's brief.
 - A `resume` member needs the `dispatchId` of its completed dispatch. A bridge member also needs its saved session and an unchanged routing revision. Otherwise `pair-open` returns `member_not_ready`.
+- In a linked worktree, DO NOT open a `review-fix` pair whose Reviewer is a Claude bridge. `diffPath` is then outside the worktree, in the repository's common Git directory, and that Reviewer may be unable to read it. `pair-open` does not check this. Correct the findings without a pair, through the [final plan Reviewer correction loop](verification.md#final-plan-reviewer-correction-loop). An ordinary checkout is not affected.
 
 <!-- pair-example: pair-open -->
 ```json

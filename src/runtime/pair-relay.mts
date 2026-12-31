@@ -432,11 +432,13 @@ export function messageProblems({pair,role,seq,kind,body,questionIds=pair.reques
   (passing && body.checks.some((check:Dict)=>check.verdict==='unmet' || check.run==='failed')) ||
   (body.result==='fail' && !body.checks.some((check:Dict)=>check.verdict==='unmet') && validFindings && !body.findings.length)))
   add('checks',`unique entries with checkId, run, verdict, command, exitCode and evidence; checkId is ${oneOf([...expected])}; run is ${oneOf(CHECK_RUNS)}; verdict is ${oneOf(VERDICTS)}; command and evidence are text or null, exitCode is an integer or null; a pass has no failed run or unmet verdict, a fail has an unmet verdict or a finding`);
+ const deferred=isFinalStage(pair)?[]:pair.criteria.filter(criterion=>criterion.deferToFinal).map(criterion=>criterion.id);
  if(!list(body.criteria,criterion=>exact(criterion,'id verdict evidence') && VERDICTS.includes(criterion.verdict) && nullableText(criterion.evidence)) ||
   body.criteria.length!==pair.criteria.length || pair.criteria.some(criterion=>{
    const matching=body.criteria.filter((item:Dict)=>item.id===criterion.id);
-   return matching.length!==1 || (passing && !(criterion.deferToFinal && !isFinalStage(pair)) && matching[0].verdict!=='proven');
-  }))add('criteria',`one entry with id, verdict and evidence for each of ${pair.criteria.map(criterion=>criterion.id).join(', ')}; verdict is ${oneOf(VERDICTS)}; evidence is text or null; on pass every required criterion is proven`);
+   return matching.length!==1 || (passing && matching[0].verdict!=='proven' &&
+    !(deferred.includes(criterion.id) && matching[0].verdict==='unverified'));
+  }))add('criteria',`one entry with id, verdict and evidence for each of ${pair.criteria.map(criterion=>criterion.id).join(', ')}; verdict is ${oneOf(VERDICTS)}; evidence is text or null; on pass every criterion is proven${deferred.length?`, except that ${deferred.join(', ')} may be unverified`:''}`);
  const uniqueFindings=validFindings && unique(body.findings.map((finding:Dict)=>finding.id));
  if(reviewing){
   reviewProblems(pair,body,uniqueFindings,add);
