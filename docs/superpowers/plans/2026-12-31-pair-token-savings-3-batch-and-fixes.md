@@ -619,7 +619,7 @@ const startsPrepared = ({tool, input}: BatchStep, index: number) => {
 
 **Interfaces:** `placeholderAgentId(value: string): boolean`. `pairInputProblems`의 형태는 그대로다.
 
-- [ ] **Step 1: 실패하는 테스트.** `pair-service.test.mjs`에 더한다.
+- [x] **Step 1: 실패하는 테스트.** `pair-service.test.mjs`에 더한다.
 
 ```js
 test('attach and pair-open take only a real agent ID and a dispatch ID',async t=>{
@@ -651,8 +651,8 @@ test('an attach of a native member without a dispatch names the missing dispatch
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** NODE-TEST `tests/node/pair-service.test.mjs`. 기대: 두 테스트가 실패한다.
-- [ ] **Step 3: 구현.** `role-bridge.mts`의 `const placeholderAgentId`를 `export const`로 바꾸고 `pair-service.mts`가 import한다.
+- [x] **Step 2: 실패 확인.** NODE-TEST `tests/node/pair-service.test.mjs`. 기대: 두 테스트가 실패한다.
+- [x] **Step 3: 구현.** `role-bridge.mts`의 `const placeholderAgentId`를 `export const`로 바꾸고 `pair-service.mts`가 import한다.
 
 ```ts
 const agentIdText=(value:unknown)=>typeof value==='string'&&/^[^\s\p{Cc}]{1,128}$/u.test(value)&&!placeholderAgentId(value);
@@ -686,7 +686,7 @@ const DISPATCH_ID_FORM='dispatch ID from prepare-dispatch';
   return invalid([{field:'dispatchId',problem:'missing',expected:DISPATCH_ID_FORM}]);
 ```
 
-- [ ] **Step 4: 새 규칙에 걸리는 기존 테스트를 고친다.**
+- [x] **Step 4: 새 규칙에 걸리는 기존 테스트를 고친다.**
   - `pair-service.test.mjs:1278`(`attach answers the wake of a resumed member ...`): Reviewer 구성원의 `dispatchId:null`을 `'review-1'`로 바꾼다. 실제 Mixed 짝의 `resume` 구성원은 항상 dispatch가 있다.
   - `cooperative-cli-examples.test.mjs`: 문서 예시의 `<dispatch ID of ...>` 같은 자리 표시는 이제 거부된다. 문서는 그대로 두고, `pairInputProblems`에 넣기 전에만 값을 채운다. 세 테스트에서 짝 예시를 읽는 `JSON.parse(json)`을 아래 함수로 바꾼다.
 
@@ -695,8 +695,8 @@ const DISPATCH_ID_FORM='dispatch ID from prepare-dispatch';
 const exampleInput = json => JSON.parse(json.replaceAll(/"(dispatchId|agentId)": "<[^"]*>"/g, '"$1": "example-id"'));
 ```
 
-- [ ] **Step 5: GEN, 통과 확인.**
-- [ ] **Step 6: 수락과 commit.** `fix(pair): attach와 pair-open에서 잘못된 ID 거부`
+- [x] **Step 5: GEN, 통과 확인.**
+- [x] **Step 6: 수락과 commit.** `fix(pair): attach와 pair-open에서 잘못된 ID 거부`
 
 **완료 기준**
 - P3-T2-C1(S9): 공백, 줄바꿈, 129자, 자리 표시 값, 빠진 `dispatchId`를 정한 필드 이름으로 거부한다.
@@ -714,6 +714,8 @@ const exampleInput = json => JSON.parse(json.replaceAll(/"(dispatchId|agentId)":
 **고정된 것:** `runtime-exports.json`, `baselineHash`, 문서 예시 테스트. `action:'attach'`를 쓰는 테스트를 모두 찾았다. `pair-relay.test.mjs`의 것은 대부분 `writeControl`을 바로 부르므로 새 확인을 거치지 않는다.
 
 **멈출 조건:** Step 4 밖의 기존 테스트가 새 규칙으로 실패하면, 그 입력이 실제로 쓰이는 형식인지 알린다. 규칙을 느슨하게 고치지 않는다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-2af9db20a73f`이 수정 없이 첫 검증에서 통과했다. K1 429개, K2 6개, K3 191개 통과, K4 종료 코드 0. 두 번째 새 테스트의 Standalone 사례는 계획의 준비 자료로 짝 기록을 만들 수 없어(`record_corrupt`) 구성원을 모두 native로 바꿨다.
 
 ---
 

@@ -456,6 +456,7 @@
         "heldRoutingResult",
         "leaseTargetPlatform",
         "observationProblems",
+        "placeholderAgentId",
         "recordRoleObservation",
         "resumeRoleDispatch",
         "runBridgeDispatch"

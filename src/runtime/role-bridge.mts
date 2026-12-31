@@ -194,7 +194,7 @@ export async function runBridgeDispatch({context,dispatchId,brief,pairId,now=Dat
 
 const TEXT=/^[^\p{Cc}]{1,256}$/u;
 const PLACEHOLDER_AGENT_IDS=new Set(['pending','unknown','tbd','todo','placeholder','none','null','undefined','na','n/a']);
-const placeholderAgentId=(value:string)=>{
+export const placeholderAgentId=(value:string)=>{
  const id=value.trim().toLowerCase();
  return PLACEHOLDER_AGENT_IDS.has(id)||/^[-?.]+$/.test(id)||id.startsWith('<')&&id.endsWith('>');
 };

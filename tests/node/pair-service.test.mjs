@@ -216,6 +216,35 @@ async function nativePair(t,over={}){
  return {userHome,call,deps,started,tokens:{fixer:fixer.token,judge:judge.token,watch:watch.token},advance:ms=>{now+=ms;}};
 }
 
+test('attach and pair-open take only a real agent ID and a dispatch ID',async t=>{
+ const attach=fields=>pairInputProblems('pair-control',{pairId:PAIR_ID,requestId:'c1',action:'attach',role:'arc_tester',...fields}).map(({field,problem})=>[field,problem]);
+ const badAgents=['a 1','a\n1','\u0007a','x'.repeat(129),'pending','Unknown','n/a','<agent-id>','---'],badDispatches=['d 1','d/1','.d1','x'.repeat(129)];
+ for(const agentId of ['a1','agent/01:a','가'.repeat(128)])assert.deepEqual(attach({agentId}),[],agentId);
+ for(const agentId of badAgents)assert.deepEqual(attach({agentId}),[['agentId','invalid_value']],JSON.stringify(agentId));
+ assert.deepEqual(attach({dispatchId:'3f0c1a2b-0000-4000-8000-000000000000'}),[]);
+ for(const dispatchId of badDispatches)assert.deepEqual(attach({dispatchId}),[['dispatchId','invalid_value']],dispatchId);
+ const {input}=await openFixture(t,{judge:'claude'});
+ const opened=change=>pairInputProblems('pair-open',{...input,members:[{...input.members[0],...change},input.members[1]]}).map(({field})=>field);
+ assert.deepEqual(opened({agentId:'a1'}),[]);
+ for(const agentId of badAgents)assert.deepEqual(opened({agentId}),['members[0].agentId'],JSON.stringify(agentId));
+ for(const dispatchId of badDispatches)assert.deepEqual(opened({dispatchId}),['members[0].dispatchId'],dispatchId);
+});
+
+test('an attach of a native member without a dispatch names the missing dispatch ID',async t=>{
+ const {listControls}=await import('../../lib/runtime/pair-store.mjs');
+ const members=dispatchId=>[member('arc_implementer'),member('arc_tester',{route:'native',start:'on-demand',dispatchId})];
+ const attach=(f,over={})=>controlPair({context:statusContext(f.userHome),input:{pairId:PAIR_ID,requestId:'c1',action:'attach',role:'arc_tester',agentId:'a2',...over}},f.deps);
+ const f=await nativePair(t,{members:members(null)}),refused=await attach(f);
+ assert.deepEqual([refused.decision,code(refused),refused.invalidFields],['deny','invalid_request',
+  [{field:'dispatchId',problem:'missing',expected:'dispatch ID from prepare-dispatch'}]]);
+ assert.deepEqual(await listControls(f.userHome,PAIR_ID),[]);
+ // The relay of this fixture answers nothing, so an accepted request ends as relay_busy.
+ assert.equal(code(await attach(f,{dispatchId:'d-1'})),'relay_busy');
+ assert.equal(code(await attach(await nativePair(t,{members:members('d-1')}))),'relay_busy');
+ const standaloneMembers=members(null).map(value=>({...value,route:'native',dispatchId:null}));
+ assert.equal(code(await attach(await nativePair(t,{members:standaloneMembers,routingRevision:null}))),'relay_busy');
+});
+
 test('only the actor of the turn can send',async t=>{
  const {call,tokens}=await nativePair(t),send=(token,extra={},env)=>call(sendPairMessage,{token,seq:1,kind:'work_done',body:work,...extra},env);
  assert.equal(code(await send(undefined)),'message_invalid');assert.equal(code(await send(tokens.fixer+'x')),'pair_token_invalid');
@@ -1280,7 +1309,7 @@ test('attach answers the wake of a resumed member and is refused in other states
  const setup=async over=>{
   const userHome=await pairHome(t),old=createPairToken(PAIR_ID);let generation=0;
   const members=[member(I,{route:'native',dispatchId:null,agentId:'agent-i'}),member(T,{part:'chain',route:'native',dispatchId:null,agentId:'agent-t',start:'on-demand'}),
-   member(R,{route:'native',start:'resume',dispatchId:null,agentId:'agent-r',tokenHash:old.hash})];
+   member(R,{route:'native',start:'resume',dispatchId:'review-1',agentId:'agent-r',tokenHash:old.hash})];
   await createPairRecord(userHome,finalRecord({recordMode:'pair-only',members,attention:{code:'wake_member',role:R},
    turn:{...pairRecord().turn,seq:3,actor:R,next:'verify',status:'starting',step:'prepare',contentBefore:{fingerprint:SHA('c'),outside:{}}},...over}));
   let now=Date.parse(AT);

@@ -17,7 +17,7 @@ import {
  pairDirectory,pairIdOfToken,pairOfDispatch,pairSlotHolds,prunePairs,readControlResult,readMessage,readPairRecord,readRelayHeartbeat,
  readSeen,validatePairRecord,writeBrief,writeControl,writePairRecord,type PairKind,type PairMember,type PairMessage,type PairRecord,type PairRound
 } from './pair-store.mjs';
-import {cancelRoleDispatch,leaseTargetPlatform,resumeRoleDispatch,runBridgeDispatch} from './role-bridge.mjs';
+import {cancelRoleDispatch,leaseTargetPlatform,placeholderAgentId,resumeRoleDispatch,runBridgeDispatch} from './role-bridge.mjs';
 import {DEFAULT_POLICY,PAIR_CONTROL_ACK_MS,PAIR_EXTEND_MAX_MINUTES,PAIR_WAIT_GRACE_MS,SUPERVISOR_LOST_MS,type RoutingPolicy} from './role-dispatch-policy.mjs';
 import {listLeases,type Lease,NON_TERMINAL_STATES,readHostLimits,readRepositoryRecord,readWorktreeRecord,sameRepositoryLease} from './role-dispatch-store.mjs';
 import {pathsOverlap,resolveWorktree,snapshotWorktree} from './role-observe.mjs';
@@ -55,6 +55,10 @@ const COMPOSITIONS:Dict={
 
 const object=(value:unknown):value is Dict=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const text=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
+const agentIdText=(value:unknown)=>typeof value==='string'&&/^[^\s\p{Cc}]{1,128}$/u.test(value)&&!placeholderAgentId(value);
+const dispatchIdText=(value:unknown)=>typeof value==='string'&&/^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/.test(value);
+const AGENT_ID_FORM='the agent ID that the spawn returned: 1 to 128 characters without spaces or control characters, not a placeholder';
+const DISPATCH_ID_FORM='dispatch ID from prepare-dispatch';
 const pairId=(value:unknown):value is string=>typeof value==='string'&&/^pair-[a-f0-9]{12}$/.test(value);
 const requestId=(value:unknown)=>typeof value==='string'&&/^[A-Za-z0-9._-]{1,128}$/.test(value)&&!value.endsWith('.result');
 const memberEndPrefix='member-ended-';
@@ -143,8 +147,8 @@ export function pairInputProblems(command:string,input:unknown):Problem[]{
   }
   if(action==='attach'||action==='reissue_token')check('role',text(input.role),'role');
   if(action==='attach'){
-   check('agentId',optional(input,'agentId',text),'agent ID');
-   check('dispatchId',optional(input,'dispatchId',text),'dispatch ID');
+   check('agentId',optional(input,'agentId',agentIdText),AGENT_ID_FORM);
+   check('dispatchId',optional(input,'dispatchId',dispatchIdText),DISPATCH_ID_FORM);
   }
  }else{
   const {kind,recordMode}=input,modes=Object.hasOwn(COMPOSITIONS,String(kind))?COMPOSITIONS[kind]:null;
@@ -163,6 +167,11 @@ export function pairInputProblems(command:string,input:unknown):Problem[]{
    optional(value,'prepare',object)&&optional(value,'brief',text))&&
    (!questions||(watching?[OBSERVATION_PAIR]:QUESTION_PAIRS).some(rows=>composed(rows,members)))&&
    (!modes||composed((['cooperative','pair-only'].includes(recordMode)?modes[recordMode]:modes.cooperative)??[],members)),'members of this kind and record mode');
+  if(Array.isArray(members))for(const [index,value] of members.entries()){
+   if(!object(value))continue;
+   if(text(value.agentId))check(`members[${index}].agentId`,agentIdText(value.agentId),AGENT_ID_FORM);
+   if(text(value.dispatchId))check(`members[${index}].dispatchId`,dispatchIdText(value.dispatchId),DISPATCH_ID_FORM);
+  }
   if(questions)checkQuestions(input,check);
   else checkFix(input,modes,check);
   check('limits',optional(input,'limits',value=>object(value)&&allowedKeys(value,['maxFixRounds','maxRequests','maxReads'])&&
@@ -617,6 +626,9 @@ export async function controlPair({context,input}:Request,deps:PairDeps={}):Prom
  if(!pair||!pairInContext(pair,context))return reply('deny','pair_not_found');
  try{secretFree(pair,{requestId,...fields});}catch{return invalid([problem('input','control data without secrets')]);}
  if(action==='attach'&&fields.dispatchId!==undefined&&pair.routingRevision===null)return invalid([problem('dispatchId','agentId only, because a standalone role has no dispatch')]);
+ if(action==='attach'&&fields.dispatchId===undefined&&pair.routingRevision!==null&&
+  pair.members.some(member=>member.role===fields.role&&member.route==='native'&&member.dispatchId===null))
+  return invalid([{field:'dispatchId',problem:'missing',expected:DISPATCH_ID_FORM}]);
  const changed=()=>invalid([problem('requestId','unique control request')]);
  const requestFingerprint=fingerprintRequest({action,...fields});
  const matches=async(ack:Dict)=>{

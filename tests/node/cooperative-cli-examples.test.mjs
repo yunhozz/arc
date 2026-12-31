@@ -45,6 +45,9 @@ test('cooperative CLI examples cover the task lifecycle and pass input validatio
   }
 });
 
+// The documents show where an ID goes. The runtime takes only real IDs.
+const exampleInput = json => JSON.parse(json.replaceAll(/"(dispatchId|agentId)": "<[^"]*>"/g, '"$1": "example-id"'));
+
 test('pair collaboration examples match the runtime checks', async () => {
   const {pairInputProblems} = await import('../../lib/runtime/pair-service.mjs');
   const {messageProblems, parsePairBlock} = await import('../../lib/runtime/pair-relay.mjs');
@@ -52,7 +55,7 @@ test('pair collaboration examples match the runtime checks', async () => {
   const text = sharedText('pair-collaboration');
   const examples = [...text.matchAll(/<!-- pair-example: (pair-[a-z]+) -->\s*```json\n([\s\S]*?)\n```/g)];
   assert.deepEqual([...new Set(examples.map(([, command]) => command))].sort(), ['pair-control', 'pair-open', 'pair-status']);
-  for (const [, command, json] of examples) assert.deepEqual(pairInputProblems(command, JSON.parse(json)), [], command);
+  for (const [, command, json] of examples) assert.deepEqual(pairInputProblems(command, exampleInput(json)), [], command);
   const block = parsePairBlock(text.slice(0, text.lastIndexOf('<!-- arc-pair-message:end -->') + 29));
   const pair = pairRecord({checks: [{id: 'K1', descriptor: {}}], turn: {...pairRecord().turn, seq: 2, actor: 'arc_tester', next: 'verify'}});
   assert.deepEqual(messageProblems({pair, role: 'arc_tester', ...block}), []);
@@ -65,7 +68,7 @@ test('final-stage pair documentation matches the runtime', async () => {
   const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
   const text = sharedText('pair-collaboration'), verification = read('verification-common.md');
   for (const anchor of ['pair-final-stage', 'pair-without-plan']) assert.ok(text.includes(`<a id="${anchor}"></a>`), anchor);
-  const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
+  const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => exampleInput(json));
   assert.deepEqual([...new Set(opens.map(input => input.kind))].sort(), ['draft-questions', 'final-test-fix', 'review-fix', 'review-observation', 'task-fix']);
   for (const input of opens) assert.deepEqual(pairInputProblems('pair-open', input), [], input.kind);
   const {taskId, mode, finalScope} = opens.find(input => input.kind === 'final-test-fix').members.find(({part}) => part === 'judge').prepare;
@@ -90,7 +93,7 @@ test('question and standalone pair documentation matches the runtime', async () 
   const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
   const text = sharedText('pair-collaboration'), planning = read('planning-common.md');
   for (const anchor of ['pair-questions', 'pair-standalone']) assert.ok(text.includes(`<a id="${anchor}"></a>`), anchor);
-  const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
+  const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => exampleInput(json));
   assert.equal(opens.filter(input => input.members.every(entry => entry.route === 'native' && !entry.dispatchId && !entry.agentId)).length, 1);
   for (const input of opens) assert.deepEqual(pairInputProblems('pair-open', input), [], input.kind);
   const messages = [...text.matchAll(/<!-- pair-question-example -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
