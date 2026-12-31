@@ -11,6 +11,7 @@
 **Spec:** `docs/superpowers/specs/2026-12-31-pair-token-savings-design.md`
 - version 2, SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`. version 1은 2026-12-31에 사용자가 승인했고, version 2의 변경은 이 plan의 승인 때 함께 승인받는다
 - P2-T5만 version 5(SHA-256 `57f01bca2c883af0f61a1ccebcc1b553e264e3185a48390b0a5fd1535868a261`)의 5.8절을 따른다. 사용자가 2026-12-31에 승인했다
+- P2-T6은 version 6(SHA-256 `2c3153cfc1e9d8f61ae25b88724bb0e7d9c14aa0d3032287f05e71956662ffc4`)의 5.8절을 따른다. 사용자가 2027-01-01에 정했다
 - 이 plan의 범위: 5.8절, 6.2절, S11, S12, S13. `arc_batch`의 입력 모양은 5.2절을 따른다.
 
 **앞선 plan:** `docs/superpowers/plans/2026-12-31-pair-token-savings-1-reference-split.md`. 이 plan은 plan 1의 commit 뒤에 시작한다.
@@ -25,7 +26,7 @@
 
 ## Global Constraints
 
-- 종류는 `pair`, 이름은 `PAIR`, 글자색은 `1;38;5;223`이고 배경은 없다.
+- 종류는 `pair`이고 배경은 없다. 이름은 `AGENT`, 글자색은 `1;97`로 에이전트 메시지와 같다(P2-T6). P2-T3의 `PAIR`와 `1;38;5;223`은 P2-T6이 바꾸기 전의 값이다.
 - 메시지의 첫 줄은 `<보낸 역할> ───→ <받는 역할>`만이다. 역할 이름은 `roleBadgeColors` 배경을 쓴다. 화살표는 배경이 없고 앞뒤에 공백 한 칸을 둔다.
 - 메시지에는 짝 ID, 순번, Task 번호, `work done`, `fixed F1` 같은 말을 verbose에서도 보이지 않는다.
 - 화면의 고정 문구와 `docs/harness-operation.md`는 영어, `docs/harness-operation-ko.md`는 한국어다.
@@ -67,6 +68,7 @@ spec이 직접 적지 않은 위험이다. 각 테스트를 해당 작업에 넣
 | B3 | P2-T3 | P2-T1, P2-T2 | T1의 정리 함수로 본문을 만들고, T2가 바꾼 `render.mjs`를 이어서 바꾼다. |
 | B4 | P2-T4 | P2-T3 | T3의 event 함수를 부른다. |
 | B5 | P2-T5 | P2-T4, P3-T1 | T4의 연결을 고친다. 앞 작업이 끝난 작업 폴더에서 시작한다. |
+| B6 | P2-T6 | P2-T5, P3-T6 | T3의 배지를 바꾼다. 앞 작업이 끝난 작업 폴더에서 시작한다. |
 
 ## Deferred Artifacts
 
@@ -1023,6 +1025,62 @@ K2는 새 import, `createWatcher`를 쓰는 CLI, `watchSnapshot`을 쓰는 관�
 
 ---
 
+## P2-T6: 짝 줄의 배지를 `AGENT`와 통일
+
+**목표와 범위:** 짝 줄의 배지 이름과 색을 기존 `AGENT` 배지와 같게 한다(spec version 6의 5.8절, U12, S11). 역할 배경, 화살표, 본문의 색과 내용, JSON은 바꾸지 않는다.
+
+**Files:**
+- 변경: `lib/watch/render.mjs`(`tagColor`, `kindTag`), `docs/harness-operation.md`, `docs/harness-operation-ko.md`
+- 테스트: `tests/node/watch-pair.test.mjs`, `tests/node/watch-render.test.mjs`
+- 생성물: `MANIFEST.sha256`
+
+**Parallel:**
+- Batch: B6
+- After: P2-T5, P3-T6
+- Paths: 위 Files
+- Shared: `MANIFEST.sha256`(in-task)
+- Serial reason: 공유 생성물
+
+- [x] **1단계: 실패하는 테스트.**
+  - `watch-pair.test.mjs`: 화면 기대값의 `PAIR     `를 `AGENT    `로 바꾼다. 색을 확인하는 테스트는 이름을 `S11 a pair line has the AGENT badge and roles keep theirs`로 바꾸고, 색에 관한 단언을 아래로 바꾼다. 역할 배경과 결과 색의 단언은 그대로 둔다.
+  - `watch-render.test.mjs`: 이름 표의 `['pair','PAIR']`를 `['pair','AGENT']`로, 색 표의 `[{kind:'pair'},'1;38;5;223','PAIR']`를 `[{kind:'pair'},'1;97','AGENT']`로 바꾼다.
+
+```js
+  assert.equal(tagColor({kind:'pair'}),tagColor({kind:'agent'}));
+  assert.equal(kindTag({kind:'pair'}),kindTag({kind:'agent'}));
+  assert.ok(out.includes('\x1b[1;97mAGENT\x1b[0m    '));
+  assert.equal(out.split('\x1b[1;97m').length,2,'only the badge uses its color');
+```
+
+- [x] **2단계: RED 확인.** 바꾼 기대값만 실패한다.
+- [x] **3단계: 구현.** `render.mjs`의 `tagColor`에서 `pair:'1;97'`, `kindTag`에서 `pair:'AGENT'`로 바꾼다.
+- [x] **4단계: 운영 문서.** 배지 표에서 `PAIR` 행을 지우고 `AGENT` 행에 합친다. `PAIR` 줄을 설명하는 문단은 첫 문장을 바꾸고 끝에 한 문장을 더한다.
+
+| 파일 | `AGENT` 행의 설명 | 문단의 첫 문장 | 더할 끝 문장 |
+|---|---|---|---|
+| `harness-operation.md` | `Agent message (ARC role prefix when known), or a message or state change of a role pair` | `AGENT lines of a role pair come from the pair records in `~/.arc/pairs`.` | `Markdown in them is not rendered.` |
+| `harness-operation-ko.md` | `에이전트 메시지(알려진 경우 ARC 역할 접두어), 또는 역할 짝의 메시지와 상태 변화` | `역할 짝의 AGENT 줄은 `~/.arc/pairs`의 짝 기록에서 읽습니다.` | `이 줄의 Markdown은 렌더링하지 않습니다.` |
+
+- [x] **5단계: MANIFEST, 통과 확인, 수락과 commit.** `feat(watch): 짝 줄의 배지를 AGENT와 통일`
+
+**완료 기준**
+- P2-T6-C1(S11): 짝의 메시지와 상태 줄이 기존 `AGENT`와 같은 이름과 색의 배지로 나오고, `PAIR`와 살구색은 코드와 운영 문서에 남지 않는다.
+- P2-T6-C2(S11): 역할 배경, 화살표, 본문, 줄 맞춤, JSON은 이전과 같다.
+
+**필수 검사**
+
+| ID | 명령 |
+|---|---|
+| T6-K1 | NODE-TEST `tests/node/watch-pair.test.mjs tests/node/watch-render.test.mjs tests/node/watch-watcher.test.mjs tests/node/mcp-watch.test.mjs` |
+| T6-K2 | NODE-TEST `tests/node/instruction-language.test.mjs tests/node/manifest.test.mjs` |
+| T6-K3 | MANIFEST-CHECK |
+
+**멈출 조건:** 위 두 테스트 파일 밖의 기존 테스트가 실패하면 기대값을 바꾸지 않고 알린다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-bc99f64a88c1`이 수정 없이 첫 검증에서 통과했다. K1 329개, K2 163개 통과, K3 종료 코드 0. 이전 `render.mjs`와 264건을 비교해 배지 밖의 출력과 JSON이 같음을 확인했다.
+
+---
+
 ## 최종 검증
 
 세 plan이 모두 수락된 뒤 한 번 한다. 이 plan의 작업을 수락하는 조건이 아니다.
@@ -1053,7 +1111,7 @@ K2는 새 import, `createWatcher`를 쓰는 CLI, `watchSnapshot`을 쓰는 관�
 
 | 파일 | 작업 |
 |---|---|
-| `lib/watch/render.mjs` | P2-T2, P2-T3 |
+| `lib/watch/render.mjs` | P2-T2, P2-T3, P2-T6 |
 | `lib/watch/watcher.mjs` | P2-T1, P2-T4 |
 | `lib/watch/pair.mjs`, `lib/watch/model.mjs` | P2-T3, P2-T4 |
 | `docs/harness-operation.md`, `docs/harness-operation-ko.md` | P2-T4, plan 3 |
@@ -1067,7 +1125,7 @@ plan 3이 relay의 안내 글을 바꾸므로 그 뒤에 `watch-policy.test.mjs`
 
 | ID | 확인 | 출처 |
 |---|---|---|
-| P2-F1 | 임시 `HOME`에 가짜 짝을 만들고 80열과 120열의 TTY에서 `arc watch`를 켠다. 살구색 `PAIR`, 역할 배경, `───→`, 접힌 본문을 화면 1, 2와 견준다 | P2-T3, P2-T4 |
+| P2-F1 | 임시 `HOME`에 가짜 짝을 만들고 80열과 120열의 TTY에서 `arc watch`를 켠다. 기존 메시지와 같은 `AGENT` 배지, 역할 배경, `───→`, 접힌 본문을 화면 1, 2와 견준다 | P2-T3, P2-T4, P2-T6 |
 | P2-F2 | 같은 자료를 verbose, `NO_COLOR`, 파이프, `--json`으로 실행한다. 블록과 가짜 token이 없는지 검색한다 | P2-T1, P2-T4 |
 | P2-F3 | `arc_batch` 호출이 든 가짜 Claude와 Codex 기록에서 단계 이름을 확인한다 | P2-T2 |
 
@@ -1082,3 +1140,4 @@ plan 3이 relay의 안내 글을 바꾸므로 그 뒤에 `watch-policy.test.mjs`
 | 날짜 | 변경 | 이유 |
 |---|---|---|
 | 2026-12-31 | P2-T5를 더함 | Codex만 고른 `arc watch`에 Claude의 짝 메시지가 나왔다. 사용자가 같은 날 승인했다 |
+| 2027-01-01 | P2-T6을 더함 | 사용자가 짝 줄의 배지를 기존 `AGENT`와 통일하도록 정했다 |

@@ -500,7 +500,7 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 | KIND | 의미 |
 |---|---|
 | USER | 사용자 메시지 |
-| AGENT | 에이전트 메시지(알려진 경우 ARC 역할 접두어) |
+| AGENT | 에이전트 메시지(알려진 경우 ARC 역할 접두어), 또는 역할 짝의 메시지와 상태 변화 |
 | PROMPT | 에이전트가 생성해 하위 세션에 보낸 프롬프트(`--json` 출력의 `kind: "prompt"`) |
 | SESSION | 세션 |
 | TURN | 턴 시작 |
@@ -543,14 +543,13 @@ Claude의 다른 수정은 기록에 diff가 없으면 수정 전후의 텍스�
 |---|---|
 | SPAWN | 에이전트 생성 |
 | DISPATCH | 라우팅 디스패치 |
-| PAIR | 역할 짝의 메시지와 상태 변화 |
 | APPROVE | 승인 |
 | ERROR | 오류 |
 | NOTICE | 알림 |
 | SETTINGS | 설정 |
 | ITEM | 기타 항목 |
 
-PAIR 줄은 `~/.arc/pairs`의 짝 기록에서 읽습니다. 메시지에는 보낸 역할과 받는 역할, 그리고 내용만 나옵니다. 기본 화면은 긴 글을 400자로 줄이고 지적을 다섯 개까지 보여 주며, verbose는 전부 보여 줍니다. 열림, 멈춤, 재개, 끝남을 알리는 줄에는 짝 ID가 나옵니다. 시작할 때는 최근 10분의 일을 `--tail` 안에서 보여 줍니다. 짝의 worktree가 범위 안에 있고 역할 중 하나라도 선택한 플랫폼에서 실행되면 표시합니다. 메시지는 보낸 역할의 플랫폼을 선택했을 때만 나옵니다.
+역할 짝의 AGENT 줄은 `~/.arc/pairs`의 짝 기록에서 읽습니다. 메시지에는 보낸 역할과 받는 역할, 그리고 내용만 나옵니다. 기본 화면은 긴 글을 400자로 줄이고 지적을 다섯 개까지 보여 주며, verbose는 전부 보여 줍니다. 열림, 멈춤, 재개, 끝남을 알리는 줄에는 짝 ID가 나옵니다. 시작할 때는 최근 10분의 일을 `--tail` 안에서 보여 줍니다. 짝의 worktree가 범위 안에 있고 역할 중 하나라도 선택한 플랫폼에서 실행되면 표시합니다. 메시지는 보낸 역할의 플랫폼을 선택했을 때만 나옵니다. 이 줄의 Markdown은 렌더링하지 않습니다.
 
 `--json`과 `arc_watch_events`에서 짝 이벤트는 `kind: "pair"`, `source: "pair"`이고 `pairId`, `pairKind`, `pairEvent`(`opened`, `message`, `paused`, `resumed`, `ended`), `seq`, `from`, `to`, `messageKind`, `result`, `reason`, `taskId`가 더해집니다. 값이 없는 필드는 빠집니다.
 

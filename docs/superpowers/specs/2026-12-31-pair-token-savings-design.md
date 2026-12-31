@@ -1,6 +1,6 @@
 # 짝 협업 토큰 절약과 arc watch 짝 표시 설계
 
-- 상태: version 5. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)과 version 2(SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`)는 2026-12-31에 사용자가 승인했다. version 3(SHA-256 `93c9a9e52b7eb59800b5745b7a5ff227a1cd0ad421b7e94f546ba2f253b1ecfe`), version 4(SHA-256 `b8cc36318821cebe1faf72e98910eb061e58140105498ec2a2d748a4d2ad962b`), version 5의 변경도 같은 날 사용자가 승인했다. 바뀐 부분은 "version 2의 변경"부터 "version 5의 변경"까지에 있다
+- 상태: version 6. version 1(SHA-256 `c495dd95bda840254c0bbeb6615038ec0f7bc6ca94570f4f333bcfd81c666590`)과 version 2(SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`)는 2026-12-31에 사용자가 승인했다. version 3(SHA-256 `93c9a9e52b7eb59800b5745b7a5ff227a1cd0ad421b7e94f546ba2f253b1ecfe`), version 4(SHA-256 `b8cc36318821cebe1faf72e98910eb061e58140105498ec2a2d748a4d2ad962b`), version 5(SHA-256 `57f01bca2c883af0f61a1ccebcc1b553e264e3185a48390b0a5fd1535868a261`)의 변경도 같은 날 사용자가 승인했다. version 6의 변경은 2027-01-01에 사용자가 정했다. 바뀐 부분은 "version 2의 변경"부터 "version 6의 변경"까지에 있다
 - 기준: `feat/direct-role-collaboration` @ `aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7`
 - 대상: `shared/skill`, `claude/skill`, `codex/skill`, `src/mcp`, `src/runtime`, `lib/watch`, `lib/prompts`, 관련 테스트와 운영 문서
 - 수준: Architectural(A2). 문서는 이 spec 하나와 plan 세 개
@@ -496,38 +496,38 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 **화면 1.** 실제 짝 `pair-248c4771e5e2`의 내용이다. 메시지의 시각과 글은 기록 그대로이고(긴 글은 `...`로 줄임), 열림과 끝남의 시각과 platform 이름은 예시다.
 
 ```text
-04:01:50 arc    PAIR     pair-248c4771e5e2 opened · task-fix · IMPLEMENTER, TESTER
-04:02:37 CLAUDE PAIR     IMPLEMENTER ───→ TESTER
+04:01:50 arc    AGENT    pair-248c4771e5e2 opened · task-fix · IMPLEMENTER, TESTER
+04:02:37 CLAUDE AGENT    IMPLEMENTER ───→ TESTER
                          parseList를 split(',')과 trim으로 구현했다. 변경 전에는 K1과 K2가 모두 'not implemented'로 실패했다(exit 1). ...
                          files: src/list.mjs · ran 2 checks: exit 0, 1
-04:03:10 CLAUDE PAIR     TESTER ───→ IMPLEMENTER
+04:03:10 CLAUDE AGENT    TESTER ───→ IMPLEMENTER
                          FAIL · K1 passed · K2 failed · AC1 proven · AC2 unmet
                          F1 high src/list.mjs:3 parseList('') returns [''] instead of an empty array
                          expected [] · actual ['']
-04:03:20 CLAUDE PAIR     IMPLEMENTER ───→ TESTER
+04:03:20 CLAUDE AGENT    IMPLEMENTER ───→ TESTER
                          F1 수정: 빈 문자열이면 []를 돌려주는 조건을 추가했다. ...
-04:03:34 CLAUDE PAIR     TESTER ───→ IMPLEMENTER
+04:03:34 CLAUDE AGENT    TESTER ───→ IMPLEMENTER
                          PASS · K1, K2 passed · AC1, AC2 proven · resolved F1
-04:03:35 arc    PAIR     pair-248c4771e5e2 ended: passed (verified)
+04:03:35 arc    AGENT    pair-248c4771e5e2 ended: passed (verified)
 ```
 
 **화면 2.** 내용은 예시다.
 
 ```text
-11:20:05 CODEX  PAIR     IMPLEMENTER
+11:20:05 CODEX  AGENT    IMPLEMENTER
                          HOLD environment_blocked
                          검사 명령에 필요한 실행 파일이 이 환경에 없다.
                          needs: 실행 파일 설치 또는 다른 검사 명령
-11:20:06 arc    PAIR     pair-7b1e0c52d9a4 paused: environment_blocked
-11:24:40 arc    PAIR     pair-7b1e0c52d9a4 resumed
-11:31:12 arc    PAIR     pair-7b1e0c52d9a4 ended: escalated (execution_failed)
+11:20:06 arc    AGENT    pair-7b1e0c52d9a4 paused: environment_blocked
+11:24:40 arc    AGENT    pair-7b1e0c52d9a4 resumed
+11:31:12 arc    AGENT    pair-7b1e0c52d9a4 ended: escalated (execution_failed)
 ```
 
 **표시 규칙**
 
 | 항목 | 규칙 |
 |---|---|
-| 종류와 색 | 종류 `pair`, 이름 `PAIR`, 글자색 `1;38;5;223`(살구색), 배경 없음 |
+| 종류와 색 | 종류 `pair`. 이름 `AGENT`와 글자색 `1;97`은 에이전트 메시지의 배지와 같다. 배경 없음 |
 | 메시지의 첫 줄 | `<보낸 역할> ───→ <받는 역할>`만. 역할 이름은 AGENT 줄과 같은 `roleBadgeColors` 배경. 화살표는 배경이 없고 앞뒤에 공백 한 칸. `to`가 없으면 보낸 역할만 |
 | 결과 | 본문 첫 줄의 맨 앞. `PASS` 초록, `FAIL`과 `ESCALATE` 빨강, `HOLD` 노랑. `PASS`와 `FAIL` 뒤에는 ` · `를 두고 판정 줄을 잇고, `HOLD`와 `ESCALATE` 뒤에는 이유 코드를 붙인다 |
 | 표시하지 않는 것 | 짧은 짝 ID, 순번, Task 번호, `work done`, `fixed F1` 같은 말. verbose에서도 같다 |
@@ -752,6 +752,7 @@ ARC 밖의 원인(사용 한도, 연결 끊김, 사용자를 기다림, 외부 G
 | U9 | 색과 배지 | "1. `USER` 배지도 연두색 계열이라 헷갈릴듯. 다른 배지들과 좀더 차별화된 색깔로. 2. `IMPLEMENTER → TESTER` 표시할 때 지금처럼 각 역할군의 배경도 표시되도록.", "B안으로 하고, 화살표는 더 길었으면 좋겠어." | 연두색 계열, 배경이 있는 `PAIR` | 살구색 글자, 역할 배경, `───→` |
 | U10 | 측정 범위 | "Codex에서 bridge를 쓰는 조합도 측정해줘" | 16회만 실행 | 4회를 더해 20회 |
 | U11 | 시작 요약 | "승인". 측정과 완료 기준, C1과 C3의 제외, `arc watch`의 순서를 함께 확정 | 없음 | 9절, 11절 |
+| U12 | 배지 통일(version 6) | "`PAIR` 뱃지를 `AGENT`로 해줘", "아니 기존 `AGENT`랑 통일해" | 이름만 바꾸고 살구색 유지 | U8과 U9의 배지 색을 대신한다. 색이 없는 출력에서는 `───→`나 짝 ID로 구별한다 |
 
 ### 작성자 판단
 
@@ -857,3 +858,11 @@ plan 2와 plan 3이 따르는 기준은 바뀌지 않는다. 두 plan이 적은 
 | 5.8 | 짝의 메시지는 보낸 역할의 platform을 골랐을 때만 보여 준다. 상태 줄의 규칙은 그대로다 | platform이 섞인 짝에서 Codex만 고른 `arc watch`에 Claude의 메시지가 나왔다 |
 
 plan 2에는 P2-T5를 더한다. plan 1과 plan 3이 따르는 기준은 바뀌지 않는다.
+
+### version 6의 변경
+
+| 절 | 변경 | 이유 |
+|---|---|---|
+| 5.8, 11 | 짝 줄의 배지를 기존 `AGENT` 배지와 같은 이름과 색으로 바꾼다(U12) | 사용자가 기존 배지와 통일하도록 정했다 |
+
+역할 배경, 화살표, 내용, JSON의 `kind: "pair"`는 그대로다. plan 2에는 P2-T6을 더한다. plan 1과 plan 3이 따르는 기준은 바뀌지 않는다.

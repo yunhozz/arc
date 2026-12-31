@@ -6,8 +6,7 @@ import {makeHomes} from './fixtures/watch/homes.mjs';
 import {appendMessage, createPairRecord, pairDirectory, writePairRecord} from '../../lib/runtime/pair-store.mjs';
 import {createWatcher} from '../../lib/watch/watcher.mjs';
 import {createPairIndex, pairMessageEvent, pairStateEvent} from '../../lib/watch/pair.mjs';
-import {displayWidth, renderHuman, renderJson, tagColor} from '../../lib/watch/render.mjs';
-import {WATCH_KINDS} from '../../lib/watch/model.mjs';
+import {displayWidth, kindTag, renderHuman, renderJson, tagColor} from '../../lib/watch/render.mjs';
 import {AT, PAIR_ID, SHA, member, pairRecord} from './pair-fixtures.mjs';
 
 const I = 'arc_implementer', T = 'arc_tester', PAD = '\n' + ' '.repeat(25);
@@ -25,23 +24,23 @@ const sent = (value, {record = claudePair(), ...over} = {}) => show(pairMessageE
 
 test('S11 screen 1: opened, messages and ended', () => {
   const record = claudePair();
-  assert.equal(show(pairStateEvent(record,'opened',AT)),`arc    PAIR     ${PAIR_ID} opened · task-fix · IMPLEMENTER, TESTER`);
+  assert.equal(show(pairStateEvent(record,'opened',AT)),`arc    AGENT    ${PAIR_ID} opened · task-fix · IMPLEMENTER, TESTER`);
   assert.equal(sent(message(1,I,'work_done',work())),
-    `CLAUDE PAIR     IMPLEMENTER ───→ TESTER${PAD}parseList를 구현했다.${PAD}files: src/list.mjs · ran 2 checks: exit 0, 1`);
-  assert.equal(sent(message(2,T,'verdict',FAIL)),`CLAUDE PAIR     TESTER ───→ IMPLEMENTER${PAD}FAIL · K1 passed · K2 failed · AC1 proven · AC2 unmet`
+    `CLAUDE AGENT    IMPLEMENTER ───→ TESTER${PAD}parseList를 구현했다.${PAD}files: src/list.mjs · ran 2 checks: exit 0, 1`);
+  assert.equal(sent(message(2,T,'verdict',FAIL)),`CLAUDE AGENT    TESTER ───→ IMPLEMENTER${PAD}FAIL · K1 passed · K2 failed · AC1 proven · AC2 unmet`
     + `${PAD}F1 high src/list.mjs:3 parseList('') returns [''] instead of an empty array${PAD}expected [] · actual ['']`);
   assert.equal(sent(message(4,T,'verdict',verdict('pass',['passed','passed'],['proven','proven'],{resolvedFindingIds:['F1']}))),
-    `CLAUDE PAIR     TESTER ───→ IMPLEMENTER${PAD}PASS · K1, K2 passed · AC1, AC2 proven · resolved F1`);
-  assert.equal(show(pairStateEvent({...record,state:'passed',endReason:'verified'},'ended',AT)),`arc    PAIR     ${PAIR_ID} ended: passed (verified)`);
+    `CLAUDE AGENT    TESTER ───→ IMPLEMENTER${PAD}PASS · K1, K2 passed · AC1, AC2 proven · resolved F1`);
+  assert.equal(show(pairStateEvent({...record,state:'passed',endReason:'verified'},'ended',AT)),`arc    AGENT    ${PAIR_ID} ended: passed (verified)`);
 });
 
 test('S11 screen 2: hold without a receiver, paused, resumed and escalated', () => {
   const record = pairRecord(), hold = {reason:'environment_blocked',detail:'실행 파일이 없다.',needs:'실행 파일 설치'};
   assert.equal(sent(message(1,I,'hold',hold,{to:null}),{record}),
-    `CODEX  PAIR     IMPLEMENTER${PAD}HOLD environment_blocked${PAD}실행 파일이 없다.${PAD}needs: 실행 파일 설치`);
-  assert.equal(show(pairStateEvent({...record,state:'paused',pauseReason:'environment_blocked'},'paused',AT)),`arc    PAIR     ${PAIR_ID} paused: environment_blocked`);
-  assert.equal(show(pairStateEvent(record,'resumed',AT)),`arc    PAIR     ${PAIR_ID} resumed`);
-  assert.equal(show(pairStateEvent({...record,state:'escalated',endReason:'execution_failed'},'ended',AT)),`arc    PAIR     ${PAIR_ID} ended: escalated (execution_failed)`);
+    `CODEX  AGENT    IMPLEMENTER${PAD}HOLD environment_blocked${PAD}실행 파일이 없다.${PAD}needs: 실행 파일 설치`);
+  assert.equal(show(pairStateEvent({...record,state:'paused',pauseReason:'environment_blocked'},'paused',AT)),`arc    AGENT    ${PAIR_ID} paused: environment_blocked`);
+  assert.equal(show(pairStateEvent(record,'resumed',AT)),`arc    AGENT    ${PAIR_ID} resumed`);
+  assert.equal(show(pairStateEvent({...record,state:'escalated',endReason:'execution_failed'},'ended',AT)),`arc    AGENT    ${PAIR_ID} ended: escalated (execution_failed)`);
 });
 
 test('state events keep a damaged record on one line', () => {
@@ -70,14 +69,14 @@ test('S11 text limits apply by default and verbose shows everything', () => {
   for (const verbose of [false,true]) assert.doesNotMatch(sent(long,{verbose}),/0123456789ab|#1|T1|work.done|F9/i);
 });
 
-test('S11 the PAIR color is unique and roles keep their badges', () => {
+test('S11 a pair line has the AGENT badge and roles keep theirs', () => {
   const colored = event => renderHuman(event,{width:200,color:true,verbose:false}), out = colored(pairMessageEvent(claudePair(),message(2,T,'verdict',FAIL)));
-  assert.equal(tagColor({kind:'pair'}),'1;38;5;223');
-  for (const kind of WATCH_KINDS.filter(kind => kind !== 'pair')) assert.notEqual(tagColor({kind}),'1;38;5;223');
-  assert.ok(out.includes('\x1b[1;38;5;223mPAIR\x1b[0m     '));
+  assert.equal(tagColor({kind:'pair'}),tagColor({kind:'agent'}));
+  assert.equal(kindTag({kind:'pair'}),kindTag({kind:'agent'}));
+  assert.ok(out.includes('\x1b[1;97mAGENT\x1b[0m    '));
+  assert.equal(out.split('\x1b[1;97m').length,2,'only the badge uses its color');
   assert.ok(out.includes('\x1b[1;38;5;16;48;5;228m TESTER \x1b[0m ───→ \x1b[1;38;5;16;48;5;214m IMPLEMENTER \x1b[0m'));
   assert.ok(out.includes('\x1b[31mFAIL\x1b[0m · K1 passed'));
-  assert.equal(out.split('38;5;223').length,2,'only the PAIR tag uses the pair color');
   const rest = {detail:'d',needs:'n',refs:[]};
   for (const [kind,body,code,word] of [['verdict',verdict('pass',['passed'],['proven']),'32','PASS'],['hold',{reason:'environment_blocked',...rest},'33','HOLD'],['escalate',{reason:'needs_change',...rest},'31','ESCALATE']])
     assert.ok(colored(pairMessageEvent(claudePair(),message(1,T,kind,body))).includes(`\x1b[${code}m${word}\x1b[0m`),word);
