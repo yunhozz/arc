@@ -257,18 +257,19 @@ test('Linux passes current user bus variables only to systemctl and keeps them o
 test('install reports when it narrows permissions on an existing client config', async t => {
   const {createMcpStep} = await loadStep();
   const f = fixture(t, {installed: ['codex']});
+  const w = windowsService(t, f);
   fs.writeFileSync(f.codex, 'model = "keep"\n');
   fs.chmodSync(f.codex, 0o644);
-  const mcp = createMcpStep(f.options);
+  const mcp = createMcpStep(w.options);
   if (process.platform === 'win32') assert.equal(isPrivatePath(f.codex), false);
 
-  const installed = await mcp.ensure(f.context);
+  const installed = await mcp.ensure(w.context);
   assert.equal(installed.status, 'ok');
   assert.ok(installed.rows.includes('MCP: Codex config permissions narrowed to 0600'));
   if (process.platform === 'win32') assert.equal(isPrivatePath(f.codex), true);
   else assert.equal(fs.statSync(f.codex).mode & 0o777, 0o600);
 
-  const reapplied = await mcp.ensure(f.context);
+  const reapplied = await mcp.ensure(w.context);
   assert.equal(reapplied.status, 'ok');
   assert.deepEqual(reapplied.rows, []);
 });
@@ -1550,6 +1551,8 @@ test('launchd does not retry a failed previous copy removal after the restart', 
     ['MCP: old server copy not removed — ' + path.join(f.paths.root, stuck[0])]);
 });
 
+const SKIP_PAIR_ON_WINDOWS = process.platform === 'win32' ? 'arc-pair is not registered on Windows' : false;
+
 // Uses a small package, so these cases do not depend on the repository manifest.
 async function pairFixture(t, options) {
   const {createMcpStep} = await loadStep();
@@ -1580,7 +1583,7 @@ test('arc-pair follows the arc registration', async t => {
   assert.doesNotMatch(held.codexText(), /arc-pair/);
 });
 
-test('a user arc-pair entry is preserved on install and on removal', async t => {
+test('a user arc-pair entry is preserved on install and on removal', {skip: SKIP_PAIR_ON_WINDOWS}, async t => {
   const f = await pairFixture(t);
   const claudeEntry = {command: 'node', args: ['mine.mjs']};
   const codexEntry = '[mcp_servers.arc-pair]\ncommand = "node"\nargs = ["mine.mjs"]\n';
@@ -1635,7 +1638,7 @@ test('arc-pair allow rules that cannot be written are reported and retried', asy
   assert.deepEqual(f.allow(), [PAIR_RULES[1]]);
 });
 
-test('an arc-pair failure leaves arc registered', async t => {
+test('an arc-pair failure leaves arc registered', {skip: SKIP_PAIR_ON_WINDOWS}, async t => {
   const f = await pairFixture(t);
   f.pairFailures['add-json'] = 'unexpected';
   const result = await f.mcp.ensure(f.context);
@@ -1758,7 +1761,7 @@ for (const [name, rules, mode, rows] of PAIR_CHOICES) {
     assert.deepEqual(f.codexText().match(/default_tools_approval_mode = .*\n/g) ?? [], mode ? [mode] : []);
   };
 
-  test(`arc-pair choices survive Off and On: ${name}`, async t => {
+  test(`arc-pair choices survive Off and On: ${name}`, {skip: SKIP_PAIR_ON_WINDOWS}, async t => {
     const f = await choose(t);
     for (const offs of [1, 2]) {
       for (let count = 0; count < offs; count++) assert.equal((await f.mcp.disable(f.context)).status, 'ok');
