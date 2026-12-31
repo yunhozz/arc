@@ -1471,7 +1471,7 @@ const NATIVE_LISTENING_MS=15000;
 
 **Interfaces:** 바뀌지 않는다. `arc_pair_status`의 guide(최대 570,000)와 `pair_wait`의 최댓값도 그대로다.
 
-- [ ] **Step 1: 실패하는 테스트.**
+- [x] **Step 1: 실패하는 테스트.**
 
 ```js
 test('a status wait covers the longest turn and a role wait keeps its limit',async t=>{
@@ -1486,8 +1486,8 @@ test('a status wait covers the longest turn and a role wait keeps its limit',asy
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: 첫 단언이 실패한다.
-- [ ] **Step 3: 구현.**
+- [x] **Step 2: 실패 확인.** 기대: 첫 단언이 실패한다.
+- [x] **Step 3: 구현.**
 
 ```ts
 /** The longest role turn, 60 minutes, and 5 more. */
@@ -1498,8 +1498,8 @@ const PAIR_STATUS_WAIT_MAX_MS=3900000;
   check('waitMs',optional(input,'waitMs',value=>integer(value,0,PAIR_STATUS_WAIT_MAX_MS)),`integer from 0 through ${PAIR_STATUS_WAIT_MAX_MS}`);
 ```
 
-- [ ] **Step 4: GEN, 통과 확인.**
-- [ ] **Step 5: 수락과 commit.** `feat(pair): pair-status를 65분까지 기다릴 수 있게 함`
+- [x] **Step 4: GEN, 통과 확인.**
+- [x] **Step 5: 수락과 commit.** `feat(pair): pair-status를 65분까지 기다릴 수 있게 함`
 
 **완료 기준**
 - P3-T7-C1(S7): 3,900,000까지 받고 그보다 크면 거부한다. `pair_wait`와 MCP의 한도는 그대로다.
@@ -1515,6 +1515,8 @@ const PAIR_STATUS_WAIT_MAX_MS=3900000;
 **고정된 것:** guide의 `maximum: 570000`(`mcp-tools.test.mjs:1292`, 유지), `baselineHash`, MANIFEST.
 
 **멈출 조건:** 다른 곳의 한도(예: CLI)가 긴 기다림을 먼저 막으면 멈추고 알린다. spec 6.4는 `command.mts`가 바뀌지 않는다고 본다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-b1f34f788b3e`이 수정 없이 첫 검증에서 통과했다. K1 195개, K2 192개 통과, K3 종료 코드 0. 65분 기다림은 가상 시계로 확인했다.
 
 ---
 

@@ -504,6 +504,17 @@ test('a failed relay start leaves the send result and the status unchanged',asyn
  assert.deepEqual([status.decision,status.pairs[0].state,status.pairs[0].relay.alive,attempts],['allow','open',false,2]);
 });
 
+test('a status wait covers the longest turn and a role wait keeps its limit',async t=>{
+ const problems=waitMs=>pairInputProblems('pair-status',{waitMs}).map(({field,expected})=>[field,expected]);
+ assert.deepEqual(problems(3900000),[]);
+ assert.deepEqual(problems(3900001),[['waitMs','integer from 0 through 3900000']]);
+ const f=await nativePair(t),start=f.deps.now();
+ // The heartbeat of the fixture keeps the relay alive, so the call returns only when the time is over.
+ assert.equal((await readStatus(f,{waitMs:3900000})).pairs[0].state,'open');
+ assert.equal(f.deps.now()-start,3900000);
+ assert.equal(code(await f.call(waitPairTurn,{tokens:[f.tokens.fixer],waitMs:570001})),'message_invalid');
+});
+
 test('status restarts a dead relay once, however often it reads the pair',async t=>{
  for(const [over,mode] of [[{},'work'],[restartedPair,'lost']]){
   const f=await deadRelayPair(t,over);

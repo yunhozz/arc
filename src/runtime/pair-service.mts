@@ -37,6 +37,8 @@ type Changes={contentMatches:boolean;requiredChecksPassed:boolean;openFindingIds
 type PairDeps={now?:()=>number;sleep?:(ms:number)=>Promise<void>;startRelay?:typeof startPairRelay;run?:typeof runBridgeDispatch;resume?:typeof resumeRoleDispatch;hostOs?:NodeJS.Platform;policy?:RoutingPolicy;readChanges?:()=>Promise<Changes>};
 type Problem={field:string;problem:string;expected:string};
 export const PAIR_COMMANDS=['pair-open','pair-status','pair-control'] as const;
+/** The longest role turn, 60 minutes, and 5 more. */
+const PAIR_STATUS_WAIT_MAX_MS=3900000;
 const PAIR_PLATFORMS=['claude','codex'];
 const FIXER=['arc_implementer','fixer','now'];
 const TASK_PAIR=[FIXER,['arc_tester','judge','now','on-demand']];
@@ -151,7 +153,7 @@ export function pairInputProblems(command:string,input:unknown):Problem[]{
   keys=['pairIds','view','waitMs'];
   check('pairIds',optional(input,'pairIds',value=>Array.isArray(value)&&value.every(pairId)),'pair ID array');
   check('view',optional(input,'view',text),'view string');
-  check('waitMs',optional(input,'waitMs',value=>integer(value,0,570000)),'integer from 0 through 570000');
+  check('waitMs',optional(input,'waitMs',value=>integer(value,0,PAIR_STATUS_WAIT_MAX_MS)),`integer from 0 through ${PAIR_STATUS_WAIT_MAX_MS}`);
  }else if(command==='pair-control'){
   const action=input.action;
   keys=['pairId','requestId','action',...(action==='resume'?['note','extendMinutes']:action==='attach'?['role','agentId','dispatchId']:action==='reissue_token'?['role']:[])];
