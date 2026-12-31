@@ -125,6 +125,20 @@ const preparedAs=({kind,taskId}:Dict,{part,prepare}:Dict)=>kind==='final-test-fi
  ?prepare.taskId==='final'&&prepare.mode==='final'&&prepare.finalScope==='recheck'
  :part!=='chain'||prepare.mode==='task'&&(prepare.taskId===undefined||prepare.taskId===taskId);
 
+/** The relay prepares a native member too, but only the Orchestrator can add UI materials to its brief or start a service for it. */
+function nativePrepareProblems(input:Dict):Problem[]{
+ const problems:Problem[]=[];
+ for(const [index,value] of (input.members as Dict[]).entries()){
+  if(value.route!=='native'||value.prepare===undefined)continue;
+  const {uiSurfaces,toolAccess}=value.prepare,asksSurfaces=['arc_implementer','arc_tester'].includes(value.role);
+  if(value.start!=='on-demand'||value.dispatchId!==undefined||!preparedAs(input,value))problems.push(problem('members','on-demand native preparation'));
+  if(asksSurfaces?!isDeepStrictEqual(uiSurfaces,['none']):uiSurfaces!==undefined)
+   problems.push(problem(`members[${index}].prepare.uiSurfaces`,asksSurfaces?'["none"]':'no uiSurfaces for this role'));
+  if(toolAccess!==undefined&&toolAccess!==null)problems.push(problem(`members[${index}].prepare.toolAccess`,'absent or null'));
+ }
+ return problems;
+}
+
 export function pairInputProblems(command:string,input:unknown):Problem[]{
  if(!object(input))return [problem('input','JSON object')];
  const problems:Problem[]=[];
@@ -342,6 +356,8 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
   value.platform!==undefined&&value.platform!==platformOf(value)))return invalid([problem('members',standalone?'the platform of the host':'route and platform from active routing')]);
  if(standalone&&input.members.some((value:Dict)=>value.dispatchId!==undefined||value.prepare!==undefined||value.start==='resume'&&value.agentId===undefined))
   return invalid([problem('members','no dispatchId or prepare without active routing, and the agentId of a resumed role')]);
+ const unprepared=nativePrepareProblems(input);
+ if(unprepared.length)return invalid(unprepared);
  if(input.members.some((value:Dict)=>value.route==='native')){
   const entries=await registration(userHome);
   if(entries[host]?.state==='user_entry')return unsupported('pair_server_user_entry');

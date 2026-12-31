@@ -1047,8 +1047,19 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   return since!=null && ports.now()-since>NATIVE_WAIT_MS &&
    Date.parse(selected.attached)<=Math.max(since,Date.parse(pair.createdAt));
  };
- const requestAttach=async(code:'start_member'|'wake_member',role:string)=>{
-  if(pair.attention?.code!==code || pair.attention.role!==role)await save({attention:{code,role}});
+ const requestAttach=async(code:'start_member'|'wake_member',role:string,dispatchId?:string)=>{
+  const {attention}=pair;
+  if(attention?.code!==code || attention.role!==role || attention.dispatchId!==dispatchId)
+   await save({attention:{code,role,...(dispatchId?{dispatchId}:{})}});
+ };
+ const prepareMember=async(selected:PairMember)=>{
+  await assertOwner();
+  const result=await ports.prepareDispatch({...selected.prepare,role:selected.role,taskId:memberTaskId(pair,selected),
+   requestId:selected.prepare!.requestId??`${pairId}-${selected.role}`});
+  if(result.decision!=='allow' || !text(result.dispatchId))dispatchHeld(result,selected.role);
+  if(result.route!==undefined && result.route!==selected.route)pause('environment_blocked',{code:'revision_changed',role:selected.role});
+  await changeMember(selected.role,{dispatchId:result.dispatchId});
+  return member(selected.role);
  };
  const prepTarget=async(selected:PairMember)=>{
   await checkReader(selected);
@@ -1069,16 +1080,12 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
     await changeMember(selected.role,{agentId:lease.nativeAgentId});
     return true;
    }
-   await requestAttach('start_member',selected.role);
+   if(selected.prepare && !selected.dispatchId)selected=await prepareMember(selected);
+   await requestAttach('start_member',selected.role,selected.prepare?selected.dispatchId??undefined:undefined);
    return false;
   }
   if(!selected.prepare)end('failed','record_corrupt');
-  await assertOwner();
-  const result=await ports.prepareDispatch({...selected.prepare,role:selected.role,taskId:memberTaskId(pair,selected),
-   requestId:selected.prepare.requestId??`${pairId}-${selected.role}`});
-  if(result.decision!=='allow' || !text(result.dispatchId))dispatchHeld(result,selected.role);
-  if(result.route!==undefined && result.route!==selected.route)pause('environment_blocked',{code:'revision_changed',role:selected.role});
-  await changeMember(selected.role,{dispatchId:result.dispatchId});
+  await prepareMember(selected);
   return true;
  };
  /** Changes inside the assignment: whether the file set differs from HEAD, and the paths that are not staged yet. */
@@ -1324,9 +1331,10 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   }
   if(control.action==='cancel'){
    for(const selected of pair.members){
-    if(selected.route!=='bridge' || !selected.dispatchId)continue;
+    // Orchestrator closes a started native role with observe events.
+    if(!selected.dispatchId || selected.route==='native' && !selected.prepare)continue;
     const lease=await leaseOf(selected);
-    if(lease && NON_TERMINAL_STATES.includes(lease.state)){
+    if(lease && (selected.route==='native'?lease.state==='reserved':NON_TERMINAL_STATES.includes(lease.state))){
      await assertOwner();
      const cancelled=await ports.cancelDispatch(selected.dispatchId);
      if(cancelled.decision!=='allow'){

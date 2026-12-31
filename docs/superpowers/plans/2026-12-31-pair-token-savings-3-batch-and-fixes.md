@@ -825,7 +825,7 @@ async function lastMessageAt(userHome:string,pair:PairRecord,role:string):Promis
 
 **Interfaces:** `nativePrepareProblems(input: Dict): Problem[]`. `attention: {code:'start_member', role, dispatchId}`는 `prepare`가 있을 때만 나온다.
 
-- [ ] **Step 1: 실패하는 테스트.** `pair-relay.test.mjs`:
+- [x] **Step 1: 실패하는 테스트.** `pair-relay.test.mjs`:
 
 ```js
 test('a native on-demand member is prepared once and starts on observe alone',async t=>{
@@ -916,8 +916,8 @@ test('a native Scouter is prepared without uiSurfaces',async t=>{
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: relay 테스트는 `attention`에 `dispatchId`가 없어 실패하고, service 테스트는 거부가 없어 실패한다.
-- [ ] **Step 3: 구현.** `pair-service.mts`의 `preparedAs` 뒤에 더한다.
+- [x] **Step 2: 실패 확인.** 기대: relay 테스트는 `attention`에 `dispatchId`가 없어 실패하고, service 테스트는 거부가 없어 실패한다.
+- [x] **Step 3: 구현.** `pair-service.mts`의 `preparedAs` 뒤에 더한다.
 
 ```ts
 /** The relay prepares a native member too, but only the Orchestrator can add UI materials to its brief or start a service for it. */
@@ -990,8 +990,8 @@ function nativePrepareProblems(input:Dict):Problem[]{
 
 `prepareMember`는 `dispatchHeld` 선언 뒤에 두거나, 지금의 `prepTarget`처럼 호출될 때만 그 함수를 참조하게 둔다. `localPorts.prepareDispatch`는 같은 `requestId`의 예약을 다시 찾으므로 바꾸지 않는다.
 
-- [ ] **Step 4: GEN, 통과 확인.** 기존 `an on-demand native Tester is prepared with its agent ID after attach`의 `attention`은 `prepare`가 없으므로 그대로다.
-- [ ] **Step 5: 수락과 commit.** `feat(pair): native on-demand 구성원의 dispatch를 relay가 준비`
+- [x] **Step 4: GEN, 통과 확인.** 기존 `an on-demand native Tester is prepared with its agent ID after attach`의 `attention`은 `prepare`가 없으므로 그대로다.
+- [x] **Step 5: 수락과 commit.** `feat(pair): native on-demand 구성원의 dispatch를 relay가 준비`
 
 **완료 기준**
 - P3-T4-C1(S5): relay가 다시 시작해도 준비는 한 번이고, `observe` `started`만으로 차례가 시작된다.
@@ -1010,6 +1010,8 @@ function nativePrepareProblems(input:Dict):Problem[]{
 **고정된 것:** `attention` 형태(`pair-relay.test.mjs:584`), `baselineHash`, MANIFEST.
 
 **멈출 조건:** native Scouter의 준비가 `uiSurfaces` 없이도 거부되면 멈춘다. spec 5.4-1의 해석(Implementer와 Tester만 `uiSurfaces`를 받는다)이 틀렸다는 뜻이다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-361e8f79b762`이 수정 없이 첫 검증에서 통과했다. K1 435개, K2 191개 통과, K3 종료 코드 0. 준비가 보류되는 새 테스트에는 relay가 기다리기 시작하면 바로 실패하는 안전장치를 더했다. 이 기능이 없는 코드에서는 끝나지 않기 때문이다.
 
 ---
 

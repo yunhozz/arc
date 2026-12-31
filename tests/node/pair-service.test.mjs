@@ -13,6 +13,43 @@ import {AT, PAIR_ID, SHA, earlierLeases, member, openFixture, pairHome, pairReco
 const work={summary:'done',changedPaths:['src/a.mjs'],fixedFindingIds:[],focusedChecks:[],sectionsRead:[],stagingRequired:[]};
 const code=result=>result.error?.code??result.reasons?.[0]?.code;
 
+test('pair-open accepts the preparation of a native member only without UI work and tool access',async t=>{
+ const prepare={mode:'task',allowedPaths:[],uiSurfaces:['none']};
+ const open=async(change,options={})=>{
+  const fixture=await openFixture(t,{judge:'claude',...options}),{input,deps,f}=fixture;
+  Object.assign(input.members[1],change);
+  const result=await openPair(fixture,deps);
+  return {result,pairs:(await listPairs(f.userHome)).pairs};
+ };
+ for(const toolAccess of [undefined,null]){
+  const value={...prepare,...(toolAccess===undefined?{}:{toolAccess})},{result,pairs}=await open({prepare:value});
+  assert.equal(result.decision,'allow',JSON.stringify(result));
+  assert.deepEqual([pairs[0].members[1].prepare,typeof result.tokens.arc_tester],[value,'string']);
+ }
+ for(const [change,field] of [
+  [{prepare:{...prepare,uiSurfaces:['web']}},'members[1].prepare.uiSurfaces'],
+  [{prepare:{mode:'task',allowedPaths:[]}},'members[1].prepare.uiSurfaces'],
+  [{prepare:{...prepare,toolAccess:{network:'loopback'}}},'members[1].prepare.toolAccess'],
+  [{prepare,start:'now',dispatchId:'d-1'},'members'],
+  [{prepare,dispatchId:'d-1'},'members'],
+ ]){
+  const {result,pairs}=await open(change);
+  assert.deepEqual([code(result),result.invalidFields?.[0].field,pairs],['invalid_request',field,[]],field);
+ }
+ const final=await open({prepare:{...prepare,taskId:'other'}},{scenario:'final-test-fix'});
+ assert.deepEqual([code(final.result),final.result.invalidFields[0].field],['invalid_request','members']);
+ const standalone=await open({prepare},{standalone:true});
+ assert.deepEqual([code(standalone.result),standalone.result.invalidFields[0].field],['invalid_request','members']);
+});
+
+test('a native Scouter is prepared without uiSurfaces',async t=>{
+ for(const [prepare,expected] of [[{},'allow'],[{uiSurfaces:['none']},'deny']]){
+  const fixture=await openFixture(t,{scenario:'draft-questions',judge:'claude'});
+  fixture.input.members[1].prepare=prepare;
+  assert.equal((await openPair(fixture,fixture.deps)).decision,expected);
+ }
+});
+
 test('C1 the internal member end cannot be submitted through public pair-control',async t=>{
  const {userHome,deps}=await nativePair(t);
  const context={cwd:'/repo',workflowId:'wf-1',userHome};

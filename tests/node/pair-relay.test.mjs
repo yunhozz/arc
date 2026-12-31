@@ -590,6 +590,55 @@ test('partner delimiters remain inside one JSON data line in an outbound brief',
  assert.deepEqual(JSON.parse(lines[start+1]).body,injected.body);
 });
 
+test('a native on-demand member is prepared once and starts on observe alone',async t=>{
+ const native=member(T,{start:'on-demand',route:'native',platform:'claude',dispatchId:null,tokenHash:SHA('e'),prepare:{mode:'task',allowedPaths:[],uiSurfaces:['none']}});
+ const f=await relay(t,{replies:[done(1)]},{members:[member(I),native]}),prepared=[],{sleep}=f.ports;let sleeps=0;
+ f.ports.prepareDispatch=async assignment=>{
+  prepared.push([assignment.role,assignment.taskId,assignment.requestId]);
+  f.leases.set('test-1',{dispatchId:'test-1',route:'native',state:'reserved',nativeAgentId:null,segment:0,timeoutMinutes:60,reasons:[],updatedAt:AT});
+  return {decision:'allow',dispatchId:'test-1',route:'native'};
+ };
+ f.ports.sleep=async ms=>{
+  await sleep(ms);sleeps++;
+  if(sleeps===1)throw Error('crash');
+  // The Orchestrator spawned the role and recorded observe started. It sent no attach.
+  if(sleeps===3)Object.assign(f.leases.get('test-1'),{state:'running',nativeAgentId:'agent-t'});
+ };
+ await assert.rejects(f.run(1),/crash/);
+ const waiting=await readPairRecord(f.home,PAIR_ID);
+ assert.deepEqual([waiting.attention,waiting.members[1].dispatchId],[{code:'start_member',role:T,dispatchId:'test-1'},'test-1']);
+ await assert.rejects(f.run(2,{beforeStep:async name=>{
+  if(name==='wait'&&(await readPairRecord(f.home,PAIR_ID)).turn.actor===T)throw Error('tester turn');
+ }}),/tester turn/);
+ const {members,attention,turn}=await readPairRecord(f.home,PAIR_ID);
+ assert.deepEqual([members[1].agentId,members[1].absences,attention,turn.seq],['agent-t',0,null,2]);
+ assert.deepEqual(prepared,[[T,'T1',`${PAIR_ID}-${T}`]]);
+});
+
+test('a cancel releases a prepared native member that never started',async t=>{
+ for(const [state,expected] of [['reserved',1],['running',0]]){
+  const native=member(T,{start:'on-demand',route:'native',platform:'claude',dispatchId:'test-1',tokenHash:SHA('e'),prepare:{mode:'task',allowedPaths:[],uiSurfaces:['none']}});
+  const f=await relay(t,{replies:[done(1)]},{members:[member(I),native]});
+  f.leases.set('test-1',{dispatchId:'test-1',route:'native',state,nativeAgentId:state==='running'?'agent-t':null,segment:0,timeoutMinutes:60,reasons:[],updatedAt:AT});
+  await writeControl(f.home,PAIR_ID,{requestId:'stop',action:'cancel'});
+  const pair=await f.run(1);
+  assert.deepEqual([pair.state,pair.endReason],['cancelled','orchestrator']);
+  assert.equal(f.calls.filter(([name,id])=>name==='cancel'&&id==='test-1').length,expected,state);
+ }
+});
+
+test('a held native preparation pauses the pair as it does for a bridge',async t=>{
+ for(const [reason,pauseReason] of [['capacity_exhausted','capacity_exhausted'],['revision_changed','environment_blocked']]){
+  const members=[member(I),member(T,{start:'on-demand',route:'native',dispatchId:null,prepare:{mode:'task',uiSurfaces:['none']}})];
+  const f=await relay(t,{replies:[done(1)],over:{
+   prepareDispatch:async()=>({decision:'hold',reasons:[{code:reason}]}),
+   sleep:async()=>assert.fail('the relay waited instead of pausing on the preparation hold')
+  }},{members});
+  const pair=await f.run(1);
+  assert.deepEqual([pair.state,pair.pauseReason,pair.attention.code],['paused',pauseReason,reason]);
+ }
+});
+
 test('an on-demand native Tester is prepared with its agent ID after attach',async t=>{
  const members=[member(I),member(T,{start:'on-demand',route:'native',dispatchId:'native-test'})];
  let seen=0;
