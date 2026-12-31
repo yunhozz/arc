@@ -916,6 +916,8 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 
 ## 15. Windows Mixed 위임의 CLI 샌드박스 (D14)
 
+> **대체됨(superseded, 2026-12-31)**: 이 절과 D14 가운데 Codex 전체 역할과 Claude writer(Implementer, Tester)에 관한 부분은 `2026-12-29-windows-bridge-sandbox-design.md`로 대체됐다. Grok 전체 역할과 Gemini Implementer, Tester의 보류는 그대로 유효하다. 아래 원문은 기록으로 남긴다.
+
 - **배경**
   - Mixed 위임의 역할 격리는 각 CLI의 샌드박스에 의존한다(`src/runtime/role-bridge-args.mts:21-44`).
   - tool-access 판정값은 macOS에서 측정했다(`src/runtime/tool-access.mts:178-216` 주석).
@@ -966,7 +968,7 @@ L-R1과 §9.3의 격리 판정, W7·W9·W10·W13 항목은 위 테스트에서 �
 | D11 | S5 프로세스와 소유자 | 승인 | — | §8 |
 | D12 | S6 빌드와 문서 | 승인(README-ko.md 포함) | — | §10 |
 | D13 | Windows cdp | A: 이번에는 hold하고 안내 | B(전용 계정 조사): 관리자 설정, 계정 관리, 551MB 사본이 필요하고 성공이 불확실하다. C(약화 격리): D5와 충돌 | §9.1 |
-| D14 | Windows Mixed CLI 샌드박스 의존 위임 | A: 측정 전까지 hold, 샌드박스 미의존 위임은 허용 | B(실제 PC 실측 후 결정): 결정이 늦어진다. C(macOS 값 적용): D5와 충돌 | §15. v3에서 영향 범위를 실제 구성 기준으로 정정했고 사용자가 v3와 함께 승인했다 |
+| D14 | Windows Mixed CLI 샌드박스 의존 위임 | A: 측정 전까지 hold, 샌드박스 미의존 위임은 허용 | B(실제 PC 실측 후 결정): 결정이 늦어진다. C(macOS 값 적용): D5와 충돌 | §15. v3에서 영향 범위를 실제 구성 기준으로 정정했고 사용자가 v3와 함께 승인했다. **대체됨(superseded, 2026-12-31)**: Codex 전체 역할과 Claude writer는 `2026-12-29-windows-bridge-sandbox-design.md`로 대체 |
 | D15 | Linux cdp 격리 규칙 보완 | A: AF_UNIX 연결형 소켓 생성은 data-dir에서만 허용하고 `connect()`를 전면 거부("보완 규칙으로 5차 측정 진행해") | B(Linux cdp도 hold): 기능이 빠진다. C(AF_UNIX 무제한 허용): 같은 사용자 서비스 접속이 열려 D5와 충돌 | §9.3 |
 | D16 | Linux Claude 위임의 scratch | Claude 자식 환경에 `CLAUDE_CODE_TMPDIR`을 지정해 지원("변수를 지정해 지원") | Claude로 위임하는 Linux cdp를 hold: 다른 Linux Claude 위임도 scratch에 쓰지 못하는 문제가 남는다 | §9.7 |
 

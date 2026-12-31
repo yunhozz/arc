@@ -2,8 +2,8 @@ import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import {bridgeTools, parseCompositeProfile} from '../../../lib/runtime/role-bridge-args.mjs';
 
-// On win32 a Codex target (and every writer role) is held (D14), so target-independent bridge tests run against a Claude
-// target delegated from a Codex host instead. The Claude scenario below keeps the thread id and the result text of the Codex one.
+// On win32 the default policy holds a Codex target, and a detached supervisor uses only that policy, so target-independent
+// bridge tests run against a Claude target delegated from a Codex host instead. The Claude scenario below keeps the thread id and the result text of the Codex one.
 export const CLAUDE_TARGET = process.platform === 'win32';
 const WRITERS = new Set(['arc_implementer', 'arc_tester']);
 const SUFFIX = {arc_scouter: 'scouter', arc_architect: 'architect', arc_planner: 'planner', arc_reviewer: 'reviewer'};

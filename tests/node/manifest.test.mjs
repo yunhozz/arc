@@ -30,6 +30,14 @@ test('payload manifest lists install.cmd', t => {
  assert.throws(() => verify(root), {code: 'ARC_PAYLOAD_VALIDATION'});
 });
 
+test('every probe script is a source-only file', () => {
+ const probes = fs.readdirSync(path.join(source, 'scripts/probes'), {recursive: true, withFileTypes: true})
+  .filter(entry => !entry.isDirectory() && entry.name !== '.DS_Store')
+  .map(entry => path.relative(source, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'));
+ assert.ok(probes.length > 0);
+ assert.deepEqual(probes.filter(name => !api.SOURCE_ONLY_FILES.has(name)), []);
+});
+
 test('update-manifest fails before build with a build hint', t => {
  const root = unbuiltFixture(t);
  const manifest = path.join(root, 'MANIFEST.sha256');
@@ -215,7 +223,7 @@ const requiredRuntimePaths = [
  'lib/runtime/pair-service.mjs',
  'lib/runtime/pair-store.mjs',
  'lib/runtime/role-bridge-args.mjs','lib/runtime/role-bridge.mjs','lib/runtime/role-dispatch-policy.mjs','lib/runtime/role-dispatch-store.mjs','lib/runtime/role-observe.mjs','lib/runtime/role-routing-config.mjs','lib/runtime/role-routing.mjs','lib/runtime/role-supervisor.mjs',
- 'lib/runtime/schema.mjs','lib/runtime/scope.mjs','lib/runtime/store.mjs','lib/runtime/verification.mjs'
+ 'lib/runtime/sandbox-command-server.mjs','lib/runtime/schema.mjs','lib/runtime/scope.mjs','lib/runtime/store.mjs','lib/runtime/verification.mjs','lib/runtime/windows-sandbox.mjs'
 ];
 test('regenerating the manifest cannot hide any required canonical or installed runtime asset',t=>{
  const root=fixture(t);const required=['shared/skill/runtime/role-policy.json',...requiredRuntimePaths,...requiredRuntimePaths.map(name=>'shared/skill/runtime/'+name.slice('lib/runtime/'.length)),'lib/installer/runtime-assets.mjs'];

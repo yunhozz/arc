@@ -20,11 +20,25 @@ import {bridgeTools, parseCompositeProfile} from '../../lib/runtime/role-bridge-
 import {serializeRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {removeTree} from './fixtures/remove-tree.mjs';
+import {PAIR_ID, member, pairRecord} from './pair-fixtures.mjs';
+import {createPairRecord} from '../../lib/runtime/pair-store.mjs';
 
 const RESUME_PREAMBLE = 'ARC resume: temporary paths from earlier segments may be gone; create new ones under the current $TMPDIR.\n\n';
 const TERMINAL = ['completed', 'failed', 'cancelled'];
 const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lockRetryMs: 30000, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 const hostClaudeGates = {gates: {G2: 'pass'}};
+const windowsPolicy = policyWith({gates: {GW1: 'pass'}});
+function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
+  const calls = [];
+  return {calls, windowsSandbox: {osRelease: '10.0.26200', check: async (...args) => {
+    calls.push(args);
+    if (result instanceof Error) throw result;
+    return typeof result === 'function' ? result() : result;
+  }}};
+}
+// On a Windows host a Codex target needs a recent build and the real sandbox check. A test that supervises a Codex target in this process asks
+// setup for windowsCodex, and only there these existing arguments open GW1 and pass a fake check. Other hosts get no extra options.
+const codexOptions = f => f.windowsCodex ? {policy: windowsPolicy, windowsSandbox: windowsCheck().windowsSandbox} : {};
 const codes = result => result.reasons.map(reason => reason.code);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let counter = 0;
@@ -48,7 +62,7 @@ test.after(() => {
 });
 
 async function setup(t, options = {}) {
-  const adapted = CLAUDE_TARGET ? claudeTargetOptions(options) : null;
+  const adapted = CLAUDE_TARGET && !options.windowsCodex ? claudeTargetOptions(options) : null;
   const {roles = {arc_planner: 'codex'}, hostPlatform = 'claude', limits} = adapted ?? options;
   const ctx = {pids: []};
   t.after(() => cleanup(ctx));
@@ -60,16 +74,17 @@ async function setup(t, options = {}) {
     cli.setScenario = value => set({version, ...value});
   }
   if (adapted) { f.codex = codexAlias(f, roles); f.claudeTarget = true; }
+  f.windowsCodex = process.platform === 'win32' && options.windowsCodex === true;
   return f;
 }
 const claudeSetup = t => setup(t, {roles: {arc_scouter: 'claude'}, hostPlatform: 'codex'});
 const prepare = async (f, role, policy = policyWith()) => {
-  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {})}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy});
+  const result = await prepareRoleDispatch({context: f.context(), assignment: {role, requestId: nextId(), taskId: nextId(), ...(role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {})}, expectedRevision: f.revision, policy: f.claudeTarget ? {...policy, gates: {...policy.gates, ...hostClaudeGates.gates}} : policy, ...codexOptions(f)});
   assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
   return result;
 };
-const run = (f, dispatchId, brief = 'do the task', extra = {}) => runBridgeDispatch({context: f.context(), dispatchId, brief, policy: policyWith(), ...extra});
-const resume = (f, dispatchId, brief = 'continue', extra = {}) => resumeRoleDispatch({context: f.context(), dispatchId, brief, policy: policyWith(hostClaudeGates), ...extra});
+const run = (f, dispatchId, brief = 'do the task', extra = {}) => runBridgeDispatch({context: f.context(), dispatchId, brief, policy: policyWith(), ...codexOptions(f), ...extra});
+const resume = (f, dispatchId, brief = 'continue', extra = {}) => resumeRoleDispatch({context: f.context(), dispatchId, brief, policy: policyWith(hostClaudeGates), ...codexOptions(f), ...extra});
 const cancel = (f, dispatchId, extra = {}) => cancelRoleDispatch({context: f.context(), dispatchId, policy: policyWith({cancelGraceMs: 200}), ...extra});
 async function settle(f, dispatchId, {ms = 40000} = {}) {
   const end = Date.now() + ms;
@@ -132,11 +147,11 @@ test('legacy dispatch resume holds with reason code', async t => {
   }
 });
 
-test('AC10 resume keeps tester gate', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
-  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+test('AC10 resume keeps tester gate', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}, windowsCodex: true});
   const prepared = await prepareRoleDispatch({
     context: f.context(), assignment: {role: 'arc_tester', uiSurfaces: ['none'], requestId: nextId(), taskId: nextId(), mode: 'final', finalScope: 'initial'},
-    expectedRevision: f.revision, policy: policyWith(),
+    expectedRevision: f.revision, policy: policyWith(), ...codexOptions(f),
   });
   assert.equal(prepared.decision, 'allow');
   const {dispatchId} = prepared;
@@ -145,7 +160,7 @@ test('AC10 resume keeps tester gate', {skip: process.platform === 'win32' && "ar
   await f.codex.setScenario(scenario);
   const startSupervisor = startInProcess();
   assert.equal((await run(f, dispatchId, 'first segment', {startSupervisor})).decision, 'allow');
-  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, ...codexOptions(f)});
   const completed = await readLease(f.claudeHome, dispatchId);
   assert.equal(completed.state, 'completed');
 
@@ -169,11 +184,11 @@ const seedWorkflowLease = (f, {dispatchId, role, gate = null, state = 'completed
 });
 
 async function completedPlanTester(t, extraAssignment = {mode: 'final', finalScope: 'initial'}) {
-  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+  const f = await setup(t, {roles: {arc_tester: 'codex'}, windowsCodex: true});
   await seedWorkflowLease(f, {dispatchId: 'impl', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(-120000), updatedAt: soon(-60000)});
   const prepared = await prepareRoleDispatch({
     context: f.context(), assignment: {role: 'arc_tester', uiSurfaces: ['none'], requestId: nextId(), taskId: nextId(), ...extraAssignment},
-    expectedRevision: f.revision, policy: policyWith(),
+    expectedRevision: f.revision, policy: policyWith(), ...codexOptions(f),
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
   const {dispatchId} = prepared;
@@ -181,7 +196,7 @@ async function completedPlanTester(t, extraAssignment = {mode: 'final', finalSco
   scenario.writes[0].content = scenario.writes[0].content.replace('read-only', 'workspace-write');
   await f.codex.setScenario(scenario);
   assert.equal((await run(f, dispatchId, 'first segment', {startSupervisor: startInProcess()})).decision, 'allow');
-  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, ...codexOptions(f)});
   assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'completed');
   return {f, dispatchId};
 }
@@ -200,13 +215,13 @@ async function assertHeldUnchanged(f, dispatchId, expectedCodes, suffix) {
   await assert.rejects(fs.stat(path.join(dirOf(f, dispatchId), 'segments', String(before.segment + 1))), {code: 'ENOENT'});
 }
 
-test('resume AC10 final tester after a fix holds final_scope_mismatch', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
+test('resume AC10 final tester after a fix holds final_scope_mismatch', async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(30000), updatedAt: soon(60000)});
   await assertHeldUnchanged(f, dispatchId, ['final_scope_mismatch'], ' An Implementer finished after this final Tester was created.');
 });
 
-test('resume AC10 final tester in a correction loop holds final_review_loop_active', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
+test('resume AC10 final tester in a correction loop holds final_review_loop_active', async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: soon(30000), updatedAt: soon(40000)});
   await seedWorkflowLease(f, {dispatchId: 'fix', role: 'arc_implementer', gate: planGateFixture, createdAt: soon(50000), updatedAt: soon(60000)});
@@ -214,13 +229,13 @@ test('resume AC10 final tester in a correction loop holds final_review_loop_acti
 });
 
 // Resuming would move the Tester completion past the reservation, so the Reviewer could no longer open a correction loop.
-test('resume final tester with a reserved reviewer holds final_review_reserved', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
+test('resume final tester with a reserved reviewer holds final_review_reserved', async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', state: 'reserved', nativeAgentId: null, createdAt: soon(30000), updatedAt: soon(30000)});
   await assertHeldUnchanged(f, dispatchId, ['final_review_reserved'], ' Reserved Reviewer: reviewer.');
 });
 
-test('resume final tester ignores cancelled and other workflow reviewer reservations', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
+test('resume final tester ignores cancelled and other workflow reviewer reservations', async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   const reviewer = {role: 'arc_reviewer', nativeAgentId: null, createdAt: soon(30000), updatedAt: soon(30000)};
   await seedWorkflowLease(f, {...reviewer, dispatchId: 'cancelled-reviewer', state: 'cancelled'});
@@ -228,13 +243,13 @@ test('resume final tester ignores cancelled and other workflow reviewer reservat
   assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
-test('resume ignores other workflow implementer', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14)"}, async t => {
+test('resume ignores other workflow implementer', async t => {
   const {f, dispatchId} = await completedPlanTester(t);
   await seedWorkflowLease(f, {dispatchId: 'other-fix', role: 'arc_implementer', gate: planGateFixture, workflowId: 'wf-other', createdAt: soon(30000), updatedAt: soon(60000)});
   assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
-test('resume of task tester in a correction loop is allowed', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
+test('resume of task tester in a correction loop is allowed', async t => {
   const {f, dispatchId} = await completedPlanTester(t, {mode: 'task'});
   await seedWorkflowLease(f, {dispatchId: 'final', role: 'arc_tester', gate: {kind: 'tester', mode: 'final', finalScope: 'initial'}, createdAt: soon(10000), updatedAt: soon(20000)});
   await seedWorkflowLease(f, {dispatchId: 'reviewer', role: 'arc_reviewer', createdAt: soon(30000), updatedAt: soon(40000)});
@@ -242,13 +257,13 @@ test('resume of task tester in a correction loop is allowed', {skip: process.pla
   assert.equal((await resume(f, dispatchId, 'continue', {startSupervisor: startInProcess()})).decision, 'allow');
 });
 
-test('resume segment uses arc_tester 60 minute timeout', {skip: process.platform === 'win32' && "arc_tester is a writer role and is held on win32 for every target (D14); the Tester gate ordering under test needs a tester lease"}, async t => {
-  const f = await setup(t, {roles: {arc_tester: 'codex'}});
+test('resume segment uses arc_tester 60 minute timeout', async t => {
+  const f = await setup(t, {roles: {arc_tester: 'codex'}, windowsCodex: true});
   const {dispatchId} = await prepare(f, 'arc_tester');
   const scenario = codexOk(f, 24);
   scenario.writes[0].content = scenario.writes[0].content.replace('read-only', 'workspace-write');
   await f.codex.setScenario(scenario);
-  const options = {codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env};
+  const options = {codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, ...codexOptions(f)};
   const startSupervisor = startInProcess();
   const originalSetTimeout = globalThis.setTimeout;
   const deadlines = [];
@@ -331,7 +346,7 @@ test('resume of completed Claude dispatch runs claude -p --resume <sid> with all
   assert.equal(lease.sessionId, 'sess-1');
 });
 
-test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', {skip: process.platform === 'win32' && "asserts the Codex `exec resume` argument list (-m, model_reasoning_effort, sandbox_mode)"}, async t => {
+test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reasoning_effort and sandbox_mode, without -C or --sandbox', {skip: process.platform === 'win32' && 'needs a detached supervisor, which a test cannot give a fake sandbox check, so on win32 the real check would run; the Codex `exec resume` arguments have no Claude equivalent'}, async t => {
   const f = await setup(t);
   await f.codex.setScenario({events: [{type: 'thread.started', thread_id: THREAD(1)}], exitCode: 1, writes: [rolloutFile(f, THREAD(1))]});
   const prepared = await prepare(f, 'arc_planner');
@@ -865,8 +880,8 @@ test('resume checks the bridge concurrency limit under the lock: others + 1 must
   assert.equal((await settle(g, only.dispatchId)).routeStatus, 'completed');
 });
 
-async function resumableCapacityFixture(t) {
-  const f = await setup(t, {limits: {total: 100, concurrent: 2}});
+async function resumableCapacityFixture(t, {windowsCodex = false} = {}) {
+  const f = await setup(t, {limits: {total: 100, concurrent: 2}, windowsCodex});
   const prepared = await prepare(f, 'arc_planner');
   const prior = await readLease(f.claudeHome, prepared.dispatchId);
   await writeLease(f.claudeHome, {...prior, state: 'completed', sessionId: 'recorded-session'});
@@ -894,7 +909,7 @@ test('Windows sandbox hold on a prior segment skips CLI authentication and stale
   const prepared = await prepareRoleDispatch({
     context: f.context(), assignment: {role: 'arc_implementer', requestId: nextId(), taskId: nextId(),
       uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}},
-    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where D14 holds
+    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin', // prepared as on a POSIX host; win32 is injected at resume, where a closed gate holds Codex
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
   const {dispatchId} = prepared;
@@ -920,7 +935,7 @@ test('Windows sandbox hold on a prior segment skips CLI authentication and stale
   const before = await snapshot();
   let starts = 0;
   const launch = hostOs => resume(f, dispatchId, 'continue', {
-    hostOs, startSupervisor: async () => { starts++; return startInProcess()(); },
+    hostOs, policy: policyWith({gates: {G2: 'pass', GW1: 'unmeasured'}}), startSupervisor: async () => { starts++; return startInProcess()(); },
   });
   const held = await launch('win32');
   assert.equal(held.decision, 'hold');
@@ -942,8 +957,8 @@ test('Windows sandbox hold on a prior segment skips CLI authentication and stale
   assert.notEqual(await fs.readFile(fixturePidFile(f.base), 'utf8'), before.cli);
 });
 
-test('AC16 resume auto-cancels stale reservations', {skip: process.platform === 'win32' && "seeds Codex-target leases directly, which are held on win32 (D14) and invalid under the Claude configuration"}, async t => {
-  const {f, prior} = await resumableCapacityFixture(t);
+test('AC16 resume auto-cancels stale reservations', async t => {
+  const {f, prior} = await resumableCapacityFixture(t, {windowsCodex: true});
   const now = Date.parse('2026-06-30T00:00:00.000Z');
   const updatedAt = '2026-06-29T00:00:00.000Z';
   const expected = [];
@@ -987,7 +1002,7 @@ test('resume segment whose observed session id differs from the lease is unknown
   assert.equal((await readLease(g.claudeHome, p.dispatchId)).sessionId, THREAD(13));
 });
 
-test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', {skip: process.platform === 'win32' && "asserts the Codex top-level --search argument order"}, async t => {
+test('resume of a Codex Scouter dispatch passes top-level --search before exec; Planner resume has none', {skip: process.platform === 'win32' && 'needs a detached supervisor, which a test cannot give a fake sandbox check, so on win32 the real check would run; the Codex top-level --search argument has no Claude equivalent'}, async t => {
   const f = await setup(t, {roles: {arc_scouter: 'codex', arc_planner: 'codex'}});
   await f.codex.setScenario(codexOk(f, 21));
   const scouter = await prepare(f, 'arc_scouter');
@@ -1035,7 +1050,7 @@ test('cancel in starting: a live supervisor gets the marker and records cancelle
 });
 
 async function completedWorktreeDispatch(t) {
-  const f = await setup(t, {roles: {arc_implementer: 'codex'}, limits: {total: 100, concurrent: 2}});
+  const f = await setup(t, {roles: {arc_implementer: 'codex'}, limits: {total: 100, concurrent: 2}, windowsCodex: true});
   const scenario = codexOk(f, 25);
   scenario.writes[0].content = scenario.writes[0].content.replace('read-only', 'workspace-write');
   await f.codex.setScenario(scenario);
@@ -1044,12 +1059,13 @@ async function completedWorktreeDispatch(t) {
     assignment: {role: 'arc_implementer', uiSurfaces: ['none'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}, requestId: 'req-fixed-b', taskId: 'TB', allowedPaths: ['src/a.js']},
     expectedRevision: f.revision,
     policy: policyWith(),
+    ...codexOptions(f),
   });
   assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
   const {dispatchId} = prepared;
   const startSupervisor = startInProcess();
   assert.equal((await run(f, dispatchId, 'first segment', {startSupervisor})).routeStatus, 'starting');
-  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, ...codexOptions(f)});
   const lease = await readLease(f.claudeHome, dispatchId);
   assert.equal(lease.state, 'completed', JSON.stringify(lease.reasons));
   assert.equal(lease.sessionId, THREAD(25));
@@ -1058,7 +1074,7 @@ async function completedWorktreeDispatch(t) {
 
 const invalidSupervisor = async () => ({pid: 2147483000, startTime: 'absent', extra: 1});
 
-test('AC-B2 resume unrecorded start restores the previous record and keeps the terminal lease', {skip: process.platform === 'win32' ? "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record" : !psAvailable() && 'real ps unavailable (sandbox/PATH)'}, async t => {
+test('AC-B2 resume unrecorded start restores the previous record and keeps the terminal lease', {skip: !psAvailable() && 'real ps unavailable (sandbox/PATH)'}, async t => {
   const {f, lease} = await completedWorktreeDispatch(t);
   const {dispatchId} = lease;
   const previous = {version: 1, dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
@@ -1110,7 +1126,7 @@ test('AC-B2 resume unrecorded start reports unverified when the start time canno
   assert.deepEqual(await readWorktreeRecord(f.claudeHome, dispatchId), previous);
 });
 
-test('AC-B2 resume unrecorded start without a previous record removes the record', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record"}, async t => {
+test('AC-B2 resume unrecorded start without a previous record removes the record', async t => {
   const {f, lease} = await completedWorktreeDispatch(t);
   const {dispatchId} = lease;
   await removeWorktreeRecord(f.claudeHome, dispatchId);
@@ -1143,7 +1159,7 @@ test('AC-B3 resume record restore failure reports failed', {skip: process.platfo
   assert.deepEqual(await readLease(f.claudeHome, dispatchId), lease);
 });
 
-test('AC-B5 resume retry after an unrecorded start succeeds', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record"}, async t => {
+test('AC-B5 resume retry after an unrecorded start succeeds', async t => {
   const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
   const {dispatchId} = lease;
   const previous = await readWorktreeRecord(f.claudeHome, dispatchId);
@@ -1161,7 +1177,7 @@ test('AC-B5 resume retry after an unrecorded start succeeds', {skip: process.pla
   assert.equal(retried.segment, lease.segment + 1);
 });
 
-test('resume holds allowed_paths_overlap while an overlapping bridge writer is active', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
+test('resume holds allowed_paths_overlap while an overlapping bridge writer is active', async t => {
   const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
   await createLease(f.claudeHome, {
     ...lease, dispatchId: 'fixed-a', requestId: 'req-fixed-a', taskId: 'TA', state: 'running',
@@ -1176,7 +1192,7 @@ test('resume holds allowed_paths_overlap while an overlapping bridge writer is a
   assert.deepEqual(await readLease(f.claudeHome, lease.dispatchId), lease);
 });
 
-test('resume rewrites the worktree record with the next segment', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
+test('resume rewrites the worktree record with the next segment', async t => {
   const {f, lease, startSupervisor} = await completedWorktreeDispatch(t);
   await writeWorktreeRecord(f.claudeHome, lease.dispatchId, {segment: lease.segment, worktree: '/previous-worktree'});
   const started = await resume(f, lease.dispatchId, 'continue', {startSupervisor});
@@ -1188,7 +1204,7 @@ test('resume rewrites the worktree record with the next segment', {skip: process
   });
 });
 
-test('resume restores the previous worktree record when the supervisor fails to start', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); post-run ref/control-file detection, worktree records and path-overlap rules apply to writer leases"}, async t => {
+test('resume restores the previous worktree record when the supervisor fails to start', async t => {
   const {f, lease} = await completedWorktreeDispatch(t);
   const previous = {version: 1, dispatchId: lease.dispatchId, segment: lease.segment, worktree: '/previous-worktree'};
   await writeWorktreeRecord(f.claudeHome, lease.dispatchId, previous);
@@ -1202,7 +1218,7 @@ test('resume restores the previous worktree record when the supervisor fails to 
   assert.deepEqual(await readWorktreeRecord(f.claudeHome, lease.dispatchId), previous);
 });
 
-test('T5b-failure-reasons: resume keeps only launcher reasons from a failed supervisor start', {skip: process.platform === 'win32' && "arc_implementer is a writer role and is held on win32 for every target (D14); the start-failure restore logic under test is written for a writer segment with a worktree record"}, async t => {
+test('T5b-failure-reasons: resume keeps only launcher reasons from a failed supervisor start', async t => {
   for (const [reasonCode, expected] of [['launcher_unavailable', 'launcher_unavailable'], ['command_line_too_long', 'command_line_too_long'], ['job_name_conflict', 'host_sandbox_blocked']]) {
     const {f, lease} = await completedWorktreeDispatch(t);
     const result = await resume(f, lease.dispatchId, 'continue', {startSupervisor: async () => { throw Object.assign(Error('start failed'), {reasonCode}); }});
@@ -1270,12 +1286,12 @@ test('T5b-recovery: win32 cancel never terminates when the launcher identity dif
   }
 });
 
-test('F1-R3: prepare holds a D14 target on win32 before authentication, version checks and lease creation; hostOs is not request input', async t => {
+test('F1-R3: prepare holds a Codex target on win32 behind a closed gate before authentication, version checks and lease creation; hostOs is not request input', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_implementer: 'codex', arc_reviewer: 'codex'}, hostPlatform: 'claude'});
   bases.push(f.base);
   await f.cli('codex', {version: 'codex-cli 0.167.0'});
   const assignment = {role: 'arc_implementer', requestId: nextId(), taskId: nextId(), uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: {depth: 'Scoped', omissionReason: 'test fixture'}};
-  const held = await prepareRoleDispatch({context: f.context(), assignment, expectedRevision: f.revision, policy: policyWith(), hostOs: 'win32'});
+  const held = await prepareRoleDispatch({context: f.context(), assignment, expectedRevision: f.revision, policy: policyWith({gates: {GW1: 'unmeasured'}}), hostOs: 'win32'});
   assert.equal(held.decision, 'hold', JSON.stringify(held));
   assert.deepEqual(codes(held), ['platform_sandbox_unmeasured']);
   assert.equal(held.reasons[0].releaseCondition, "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
@@ -1283,7 +1299,7 @@ test('F1-R3: prepare holds a D14 target on win32 before authentication, version 
   assert.equal(held.cliVersion, null, 'the version is not probed');
   assert.equal(held.dispatchId, null);
   assert.deepEqual(await listLeases(f.claudeHome), [], 'no lease is reserved');
-  // On a POSIX host the same D14 target is not held by this judgement (it only checks that darwin is unaffected).
+  // On a POSIX host the same Codex target is not held by this judgement (it only checks that darwin is unaffected).
   const allowed = await prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_reviewer', requestId: nextId(), taskId: nextId()}, expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin'});
   assert.ok(!codes(allowed).includes('platform_sandbox_unmeasured'), JSON.stringify(allowed.reasons));
   // A target allowed on win32 (Codex host, Claude Reviewer) passes the win32 judgement and reserves a lease.
@@ -1292,11 +1308,11 @@ test('F1-R3: prepare holds a D14 target on win32 before authentication, version 
   assert.equal(ok.decision, 'allow', JSON.stringify(ok.reasons));
   assert.ok(!codes(ok).includes('platform_sandbox_unmeasured'));
   assert.equal((await listLeases(g.claudeHome)).filter(lease => lease.dispatchId === ok.dispatchId).length, 1, 'the lease is reserved');
-  // hostOs is a test seam only: the workflow command rejects it as an input key.
-  const input = {hostPlatform: 'claude', executionEnvironment: f.context().executionEnvironment, role: 'arc_reviewer', expectedRevision: f.revision, requestId: nextId(), taskId: nextId()};
-  const control = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input}, {env: f.env});
+  // hostOs is a test seam only: the workflow command rejects it as an input key. The Claude Scouter needs no Windows sandbox check, which this command cannot replace.
+  const input = {hostPlatform: 'codex', executionEnvironment: g.context().executionEnvironment, role: 'arc_scouter', expectedRevision: g.revision, requestId: nextId(), taskId: nextId()};
+  const control = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: g.cwd, workflowId: 'wf-1', input}, {env: g.env});
   assert.notEqual(control.exitCode, 2, JSON.stringify(control.result));
-  const {exitCode, result} = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: f.cwd, workflowId: 'wf-1', input: {...input, requestId: nextId(), hostOs: 'darwin'}}, {env: f.env});
+  const {exitCode, result} = await executeWorkflowRequest({command: 'prepare-dispatch', cwd: g.cwd, workflowId: 'wf-1', input: {...input, requestId: nextId(), hostOs: 'darwin'}}, {env: g.env});
   assert.equal(exitCode, 2);
   assert.equal(result.decision, 'deny');
   assert.deepEqual(codes(result), ['invalid_request']);
@@ -1356,4 +1372,105 @@ test('T5b-recovery: win32 cancel of a vanished launcher still warns about an unt
     assert.equal(result.jobCleanup, warned ? 'warning' : undefined, label);
     assert.equal(harness.log.filter(([name]) => name === 'open').length, 0, label);
   }
+});
+
+// The Windows sandbox check at resume (WC-05). The second Codex role keeps setup from switching to the Claude target on a Windows host.
+const windowsCheckFailure = {ok: false, code: 'windows_sandbox_check_failed', message: 'Fixture hold. Failed check: write-everyone (forbidden access succeeded).',
+  failed: 'write-everyone', durationMs: 9, checks: {'write-everyone': 'allowed'}};
+async function windowsResumeFixture(t) {
+  const f = await setup(t, {roles: {arc_planner: 'codex', arc_tester: 'codex'}});
+  const {dispatchId} = await prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_planner', requestId: nextId(), taskId: nextId()},
+    expectedRevision: f.revision, policy: policyWith(), hostOs: 'darwin'});
+  const directory = dirOf(f, dispatchId), store = dispatchDirectory(f.claudeHome);
+  await writeLease(f.claudeHome, {...await readLease(f.claudeHome, dispatchId), state: 'completed', sessionId: THREAD(40)});
+  await writeWorktreeRecord(f.claudeHome, dispatchId, {segment: 0, worktree: await fs.realpath(f.cwd)});
+  await fs.mkdir(directory, {recursive: true});
+  await fs.writeFile(path.join(directory, 'result.md'), 'first segment\n');
+  const snapshot = async () => ({
+    store: Object.fromEntries(await Promise.all((await fs.readdir(store)).sort().map(async name => [name, await fs.readFile(path.join(store, name), 'utf8')]))),
+    artifacts: (await fs.readdir(directory, {recursive: true})).sort(),
+    result: await fs.readFile(path.join(directory, 'result.md'), 'utf8'),
+  });
+  let starts = 0;
+  const launch = (windowsSandbox, extra = {}) => resume(f, dispatchId, 'continue', {hostOs: 'win32', policy: windowsPolicy, windowsSandbox,
+    startSupervisor: async () => { starts++; return startInProcess()(); }, ...extra});
+  return {f, dispatchId, directory, snapshot, launch, starts: () => starts};
+}
+
+test('resume holds without touching the lease or folders', async t => {
+  const {f, dispatchId, directory, snapshot, launch, starts} = await windowsResumeFixture(t);
+  const before = await snapshot();
+  let locked;
+  const check = windowsCheck(async () => {
+    locked = await fs.stat(path.join(f.claudeHome, 'arc-role-platform-routing.lock')).then(() => true, () => false);
+    assert.deepEqual(await snapshot(), before);
+    return windowsCheckFailure;
+  });
+  const held = await launch(check.windowsSandbox);
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(held.reasons, [{code: windowsCheckFailure.code, releaseCondition: windowsCheckFailure.message}]);
+  assert.equal(check.calls.length, 1);
+  assert.equal(locked, true);
+  assert.equal(check.calls[0][0].request.kind, 'read-only');
+  assert.equal(check.calls[0][0].target.realpath, await fs.realpath(f.cwd));
+  assert.equal(starts(), 0);
+  assert.deepEqual(await snapshot(), before);
+
+  const thrown = await launch(windowsCheck(Error('broken check')).windowsSandbox);
+  assert.deepEqual(codes(thrown), ['windows_sandbox_check_failed']);
+  assert.match(thrown.reasons[0].releaseCondition, / Failed check: control \(control failed\)\.$/);
+  assert.deepEqual(await snapshot(), before);
+
+  const passed = windowsCheck(), resumed = await launch(passed.windowsSandbox);
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(passed.calls.length, 1);
+  assert.equal(starts(), 1);
+  assert.equal((await readLease(f.claudeHome, dispatchId)).segment, 1);
+  assert.ok((await fs.readdir(path.join(directory, 'segments', '1'))).includes('brief.md'));
+});
+
+test('a pair member passes the same Windows sandbox checks', async t => {
+  const {f, dispatchId, launch, starts} = await windowsResumeFixture(t);
+  await createPairRecord(f.userHome, pairRecord({members: [member('arc_implementer', {dispatchId}), member('arc_tester', {dispatchId: null})]}));
+  const failing = windowsCheck(windowsCheckFailure);
+  assert.deepEqual(codes(await launch(failing.windowsSandbox)), ['pair_owns_dispatch']);
+  assert.equal(failing.calls.length, 0);
+  assert.deepEqual(codes(await launch(failing.windowsSandbox, {pairId: PAIR_ID})), ['windows_sandbox_check_failed']);
+  assert.equal(failing.calls.length, 1);
+  assert.equal(starts(), 0);
+
+  const prepareWith = windowsSandbox => prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_planner', requestId: nextId(), taskId: nextId()},
+    expectedRevision: f.revision, policy: windowsPolicy, hostOs: 'win32', windowsSandbox, pairId: PAIR_ID});
+  assert.deepEqual(codes(await prepareWith(failing.windowsSandbox)), ['windows_sandbox_check_failed']);
+  assert.equal(failing.calls.length, 2);
+  const passed = windowsCheck(), prepared = await prepareWith(passed.windowsSandbox);
+  assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
+  const old = {...passed.windowsSandbox, osRelease: '10.0.19045'};
+  assert.deepEqual(codes(await runBridgeDispatch({context: f.context(), dispatchId: prepared.dispatchId, brief: 'x', pairId: PAIR_ID, policy: windowsPolicy, hostOs: 'win32', windowsSandbox: old,
+    startSupervisor: async () => assert.fail('Unexpected start')})), ['windows_sandbox_unsupported']);
+
+  const resumed = await launch(passed.windowsSandbox, {pairId: PAIR_ID});
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(passed.calls.length, 2);
+  assert.equal(starts(), 1);
+});
+
+test('resume skips the Windows check when a static hold or another reason applies', async t => {
+  const {f, snapshot, launch, starts} = await windowsResumeFixture(t);
+  const check = windowsCheck(), before = await snapshot();
+  assert.deepEqual(codes(await launch(check.windowsSandbox, {policy: policyWith({gates: {GW1: 'unmeasured'}})})), ['platform_sandbox_unmeasured']);
+  assert.deepEqual(codes(await launch({...check.windowsSandbox, osRelease: '10.0.19045'})), ['windows_sandbox_unsupported']);
+  await f.codex.setScenario({auth: 'unauthorized'});
+  assert.deepEqual(codes(await launch(check.windowsSandbox)), ['Unauthorized']);
+  assert.equal(check.calls.length, 0);
+  assert.equal(starts(), 0);
+  assert.deepEqual(await snapshot(), before);
+});
+
+test('resume does not call the Windows check on another OS', async t => {
+  const {launch} = await windowsResumeFixture(t);
+  const check = windowsCheck(windowsCheckFailure);
+  const resumed = await launch(check.windowsSandbox, {hostOs: 'darwin'});
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(check.calls.length, 0);
 });

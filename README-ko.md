@@ -72,7 +72,7 @@ Orchestrator는 대화 모델을 사용합니다. Configure는 각 전문 역할
 | Gemini | 예 | Standalone, Mixed 호스트는 보류 | 읽기 역할만 |
 | Grok | 예 | 아니요 | 모든 전문 역할 |
 
-Windows에서는 일부 역할을 아직 bridge로 위임할 수 없습니다. [Bridge 계약](docs/harness-operation-ko.md#bridge-계약)을 참고하세요.
+Windows에서 Codex와 Claude Implementer, Tester로 위임하려면 최신 Windows 11 빌드가 필요하며, 시작할 때마다 샌드박스 확인을 통과해야 합니다. Grok의 모든 역할과 Gemini Implementer, Tester는 아직 위임할 수 없습니다. [Bridge 계약](docs/harness-operation-ko.md#bridge-계약)을 참고하세요.
 
 Grok에는 ARC를 설치할 수 있고 Grok을 bridge 대상으로 쓸 수 있습니다. Grok 세션에서는 ARC MCP를 지원하지 않으므로 ARC 워크플로를 실행할 수 없습니다. [호스트 환경](docs/harness-operation-ko.md#호스트-환경)과 [Bridge 도구 접근](docs/harness-operation-ko.md#bridge-도구-접근)을 참고하세요.
 

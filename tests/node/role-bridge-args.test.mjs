@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import {realpathSync} from 'node:fs';
+import {openSync, realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -14,42 +14,55 @@ import {profileName} from '../../lib/runtime/role-dispatch-policy.mjs';
 import * as codexArgs from '../../lib/runtime/role-bridge-args.mjs';
 import {buildToolContext, resolveForbidden} from '../../lib/runtime/tool-access.mjs';
 import {buildBridgeInvocation} from '../../lib/runtime/role-supervisor.mjs';
+import {launcherInvocation, loadRuntimeNative} from '../../lib/runtime/host-native.mjs';
+import {COMMAND_TOOL_NAME} from '../../lib/runtime/sandbox-command-server.mjs';
+import {WINDOWS_COMMAND_LINE_LIMIT, windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
+import {policyArgs} from '../../scripts/probes/codex-exec-win32.mjs';
 
-import {bridgeArgsCases} from './fixtures/bridge-args-golden.mjs';
+import {bridgeArgsCases, readBridgeArgsGolden} from './fixtures/bridge-args-golden.mjs';
 const CLAUDE_TOOLS = {
   arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_architect: ['Read', 'Grep', 'Glob'], arc_planner: ['Read', 'Grep', 'Glob'],
   arc_implementer: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'], arc_tester: ['Read', 'Grep', 'Glob', 'Bash'], arc_reviewer: ['Read', 'Grep', 'Glob']
 };
 test('platformSandboxHold follows the Windows role matrix and uses the platform label', () => {
   const writers = ['arc_implementer', 'arc_tester'];
-  const held = {codex: ROUTING_ROLES, grok: ROUTING_ROLES, claude: writers, gemini: writers};
+  // Every role that relies on a CLI sandbox. The default gates open Codex and Claude; Grok and Gemini have no gate and stay held.
+  const sandboxed = {codex: ROUTING_ROLES, grok: ROUTING_ROLES, claude: writers, gemini: writers};
+  const code = (platform, role, osRelease, policy) => codexArgs.platformSandboxHold({platform, role, hostOs: 'win32', osRelease, policy})?.reasonCode ?? null;
   assert.equal(typeof codexArgs.platformSandboxHold, 'function');
-  for (const [platform, roles] of Object.entries(held)) {
+  for (const [platform, roles] of Object.entries(sandboxed)) {
+    const opened = ['codex', 'claude'].includes(platform);
     for (const role of ROUTING_ROLES) {
-      assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs: 'win32'})?.reasonCode ?? null,
-        roles.includes(role) ? 'platform_sandbox_unmeasured' : null);
-      for (const hostOs of ['darwin', 'linux']) assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs}), null);
+      const relies = roles.includes(role), label = `${platform} ${role}`;
+      assert.equal(code(platform, role, '10.0.26200'), relies && !opened ? 'platform_sandbox_unmeasured' : null, label);
+      assert.equal(code(platform, role, '10.0.19045'), relies ? opened ? 'windows_sandbox_unsupported' : 'platform_sandbox_unmeasured' : null, label);
+      assert.equal(code(platform, role, '10.0.26200', windowsClosed), relies ? 'platform_sandbox_unmeasured' : null, label);
+      for (const hostOs of ['darwin', 'linux']) for (const policy of [undefined, windowsClosed]) {
+        assert.equal(codexArgs.platformSandboxHold({platform, role, hostOs, policy}), null, `${label} ${hostOs}`);
+      }
     }
   }
-  assert.equal(codexArgs.platformSandboxHold({platform: 'codex', role: 'arc_planner', hostOs: 'win32'}).message,
+  assert.equal(codexArgs.platformSandboxHold({platform: 'codex', role: 'arc_planner', hostOs: 'win32', policy: windowsClosed}).message,
     "Delegating this role to Codex on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.");
 });
 const SANDBOX = {sandbox: {enabled: true, failIfUnavailable: true}};
+const windowsClosed = {...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, GW1: 'unmeasured', GW2: 'unmeasured'}};
 const passPolicy = (extra = {}) => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, G1: 'pass', ...extra}, claudeSandboxSettings: SANDBOX});
 const claudeProfile = role => ({name: profileName('claude', role), description: 'd', model: 'haiku', effort: 'low', tools: CLAUDE_TOOLS[role], instructions: 'Be careful.\nLine two.'});
 const codexProfile = role => ({name: profileName('codex', role), description: 'd', model: 'gpt-6-luna', effort: 'low', tools: null, instructions: 'Codex "quoted" \\ instructions\nline two'});
 const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
 const toolAccess = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
-// Linux scratch roots follow os.tmpdir(); the POSIX literals below are the darwin values, so linux injects darwin.
-const posixPins = process.platform === 'linux' ? {hostPlatform: 'darwin'} : {};
+// The POSIX literals below are the darwin values, so every OS names darwin.
+const posixPins = {hostPlatform: 'darwin'};
+// The Codex literals below are the macOS arguments, so the context and the arguments name darwin on every OS.
 const codexContext = (role, worktree, access) => buildToolContext({
-  ...posixPins,
+  hostPlatform: 'darwin',
   platform: 'codex', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes: {codex: '/config/codex'}, worktree,
   gitDir: '/main/.git/worktrees/test', gitCommonDir: '/main/.git', toolAccess: access,
 });
 const envItems = context => context.env.flatMap(([key, value]) => ['-c', `shell_environment_policy.set.${key}=${JSON.stringify(value)}`]);
-const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result'};
+const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result', hostOs: 'darwin'};
 const loopbackContext = () => codexContext(codexInput.role, codexInput.worktree, toolAccess({network: 'loopback'}));
 
 test('Claude bridge arguments leave out only the pair tools', () => {
@@ -69,13 +82,18 @@ test('Claude bridge rejects a profile with only the pair tools', () => {
 
 test('Codex detects arc and arc-pair separately', () => {
   for (const config of ['[mcp_servers.arc-pair]\ncommand = "node"\n', '[mcp_servers."arc-pair"]\n',
-    'mcp_servers.arc-pair.command = "node"\n', '[mcp_servers]\narc-pair = {command = "node"}\n']) {
+    'mcp_servers.arc-pair.command = "node"\n', '[mcp_servers]\narc-pair = {command = "node"}\n',
+    'mcp_servers = { arc-pair = { command = "node" } }', 'mcp_servers = { other = { command = "x" }, "arc-pair" = { command = "node" } }',
+    'mcp_servers = {\n  arc-pair\n  = { command = "node" }\n}']) {
     assert.equal(codexConfigHasMcpServer(config, 'arc-pair'), true, config);
     assert.equal(codexConfigHasMcpServer(config, 'arc'), false, config);
   }
   const arc = '[mcp_servers.arc]\nurl = "x"\n';
   assert.equal(codexConfigHasMcpServer(arc, 'arc'), true);
   assert.equal(codexConfigHasMcpServer(arc, 'arc-pair'), false);
+  const inlineArc = 'mcp_servers = { arc = { command = "arc", arc-pair = "x" } }';
+  assert.equal(codexConfigHasMcpServer(inlineArc, 'arc'), true);
+  assert.equal(codexConfigHasMcpServer(inlineArc, 'arc-pair'), false);
   assert.equal(codexConfigHasMcpServer('# [mcp_servers.arc-pair]\nnote = "mcp_servers.arc-pair"\n', 'arc-pair'), false);
 });
 
@@ -88,7 +106,7 @@ test('Codex bridge disables a registered arc-pair server', () => {
   assert.deepEqual(buildCodexArgs({...input, arcPairMcpRegistered: false}), buildCodexArgs(input));
 });
 
-test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && "asserts Codex permissions.arc_bridge.filesystem entries with POSIX path literals; Codex is held on win32 (D14) so no Windows entry form exists to assert"}, () => {
+test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   const toolContext = codexContext(codexInput.role, codexInput.worktree, toolAccess({services: ['browser-cdp']}));
   const args = buildCodexArgs({...codexInput, toolContext});
   // The host directory follows the running OS; linux uses the verified temp root and uid.
@@ -101,7 +119,7 @@ const claudeContext = (role, access, envNames, homes = {claude: '/config/claude'
   platform: 'claude', role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
   userHome: '/home/test', homes, worktree: '/w', toolAccess: access, envNames,
 });
-const claudeArgs = (role, toolContext) => buildClaudeArgs({role, profile: claudeProfile(role), toolContext});
+const claudeArgs = (role, toolContext) => buildClaudeArgs({role, profile: claudeProfile(role), toolContext, hostOs: 'darwin'});
 const d2Prime = {
   permissions: {deny: ['Edit(./.git/**)']},
   sandbox: {
@@ -172,17 +190,17 @@ test('Claude argv per role matches spec 5.5', () => {
   assert.equal(flagValue(planner, '--permission-mode'), 'default');
   assert.ok(!planner.includes('--settings') && !planner.includes('--resume'));
   assert.ok(planner.indexOf('--verbose') > planner.indexOf('stream-json'));
-  const impl = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), policy: passPolicy()});
+  const impl = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), policy: passPolicy(), hostOs: 'darwin'});
   assert.equal(flagValue(impl, '--permission-mode'), 'acceptEdits');
   assert.deepEqual(JSON.parse(flagValue(impl, '--settings')), SANDBOX);
-  const tester = buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: passPolicy()});
+  const tester = buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: passPolicy(), hostOs: 'darwin'});
   assert.equal(flagValue(tester, '--permission-mode'), 'default');
   assert.ok(tester.includes('--settings'));
   for (const args of [planner, impl, tester]) {
     // no positional prompt: every non-flag argument is the value of the preceding flag
     args.forEach((arg, i) => { if (!arg.startsWith('--') && arg !== '-p') assert.ok(args[i - 1].startsWith('--'), `positional argument at ${i}`); });
   }
-  assert.throws(() => buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: {...passPolicy(), claudeSandboxSettings: null}}), /sandbox/i);
+  assert.throws(() => buildClaudeArgs({role: 'arc_tester', profile: claudeProfile('arc_tester'), policy: {...passPolicy(), claudeSandboxSettings: null}, hostOs: 'darwin'}), /sandbox/i);
 });
 
 test('claude bridge args always include --strict-mcp-config', () => {
@@ -202,7 +220,7 @@ test('Claude writing roles get D2 settings without --setting-sources', () => {
     },
   };
   for (const role of ['arc_implementer', 'arc_tester']) {
-    const args = buildClaudeArgs({role, profile: claudeProfile(role), policy: DEFAULT_POLICY});
+    const args = buildClaudeArgs({role, profile: claudeProfile(role), policy: DEFAULT_POLICY, hostOs: 'darwin'});
     assert.equal(args.includes('--setting-sources'), false, role);
     assert.equal(args.filter(arg => arg === '--settings').length, 1, role);
     assert.deepEqual(JSON.parse(flagValue(args, '--settings')), settings, role);
@@ -253,7 +271,7 @@ test('Claude bridge invocation holds when an allowed tool is absent from the res
   await assert.rejects(buildBridgeInvocation(invocation), {reasonCode: 'permission_scope_unverified', message: 'Profile arguments unavailable'});
 });
 
-test('Codex bridge invocation detects ARC MCP registration in the dispatch home', {skip: process.platform === 'win32' && "builds a Codex invocation, which buildBridgeInvocation holds on win32 with platform_sandbox_unmeasured (D14)"}, async t => {
+test('Codex bridge invocation detects ARC MCP registration in the dispatch home', async t => {
   const role = 'arc_scouter';
   const f = await createRoutingFixture(t, {hostPlatform: 'claude', roles: {[role]: 'codex'}});
   const profile = await fs.readFile(path.join(f.codexHome, 'agents/arc-routing-scouter.toml'));
@@ -261,6 +279,8 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
     lease: {version: 2, role, route: 'bridge', hostPlatform: 'claude', targetPlatform: 'codex', sessionId: null,
       profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
     config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env,
+    // Only a Windows host needs an open GW1 and a fixed Windows build, so that an older Windows host does not hold Codex here.
+    ...(process.platform === 'win32' ? {policy: passPolicy({GW1: 'pass'}), windowsSandbox: {osRelease: '10.0.26200'}} : {}),
   };
   const configFile = path.join(f.codexHome, 'config.toml');
   const overridePresent = async () => (await buildBridgeInvocation(invocation)).args.includes('mcp_servers.arc.enabled=false');
@@ -274,6 +294,10 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
     ['basic quoted table key with spaces inside the brackets', '[ mcp_servers . "arc" ]\ncommand = "arc"', true],
     ['literal quoted table key', "[ 'mcp_servers' . 'arc' ]\ncommand = 'arc'", true],
     ['basic quoted key with a Unicode escape', '[mcp_servers."\\u0061rc"]\ncommand = "arc"', true],
+    ['basic quoted key with a hex escape', '[mcp_servers."\\x61rc"]\ncommand = "arc"', true],
+    ['basic quoted servers table with a hex escape', '["\\x6dcp_servers".arc]\ncommand = "arc"', true],
+    ['escaped backslash before x61', '[mcp_servers."\\\\x61rc"]\ncommand = "arc"', false],
+    ['literal key with x61', "[mcp_servers.'\\x61rc']\ncommand = 'arc'", false],
     ['subtable', '[mcp_servers.arc.env]\nKEY = "value"', true],
     ['root dotted key', 'mcp_servers.arc.url = "https://example.com/#arc"', true],
     ['root dotted key with quoted segments', '"mcp_servers" . \'arc\' . url = "https://example.com"', true],
@@ -291,6 +315,36 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
     ['quoted dot in a single key', '[mcp_servers."arc.env"]\ncommand = "arc"', false],
     ['different table after the servers table', '[mcp_servers]\n[other]\narc.url = "https://example.com"', false],
     ['array row resembling a table header', '[other]\nvalues = [\n  ["mcp_servers"]\n]\narc.url = "https://example.com"', false],
+    ['servers inline table', 'mcp_servers = { arc = { command = "arc" } }', true],
+    ['servers inline table with another server first', 'mcp_servers = { other = { command = "x" }, arc = { command = "arc" } }', true],
+    ['servers inline table with another server last', 'mcp_servers = { arc = { command = "arc" }, other = { command = "x" } }', true],
+    ['servers inline table without spaces', 'mcp_servers={other={command="x"},arc={command="arc"}}', true],
+    ['servers inline table after other root keys', 'model = "m"\nnotify = ["a", "b"]\nmcp_servers = { arc = { command = "arc" } }', true],
+    ['servers inline table with a dotted key', 'mcp_servers = { arc.command = "arc" }', true],
+    ['servers inline table with a spaced dotted key after another server', 'mcp_servers = { other.command = "x", arc . command = "arc" }', true],
+    ['servers inline table over several lines', 'mcp_servers = {\n  other = { command = "x" },\n  arc = { command = "arc" },\n}\n', true],
+    ['servers inline table over several lines with comments, blank lines and CRLF', 'mcp_servers = { # } servers\r\n\r\n  other = { command = "x" } # {\r\n  , # next\r\n\r\n  # arc below\r\n  arc = {\r\n    command = "arc"\r\n  }\r\n}\r\n', true],
+    ['servers inline table with the equals sign on the next line', 'mcp_servers = {\n  arc # ARC\n  = { command = "arc" }\n}', true],
+    ['servers inline table with basic quoted keys', '"mcp_servers" = { "arc" = { command = "arc" } }', true],
+    ['servers inline table with literal quoted keys', "'mcp_servers' = { 'arc' = { command = 'arc' } }", true],
+    ['servers inline table with hex escapes', '"\\x6dcp_servers" = { "\\x61rc" = { command = "arc" } }', true],
+    ['servers inline table with Unicode escapes', '"\\u006dcp_servers" = { "\\u0061rc" = { command = "arc" } }', true],
+    ['servers inline table after nested values', 'mcp_servers = { other = { command = "x", args = ["a", "b"], env = { A = "1", B = "2" } }, arc = { command = "arc" } }', true],
+    ['servers inline table after strings with brackets and commas', 'mcp_servers = { other = { command = "}, {[", args = [\'}}\', "]"] }, arc = { command = "arc" } }', true],
+    ['arc as a field of another server', 'mcp_servers = { other = { command = "x", arc = { command = "arc" } } }', false],
+    ['arc as an environment name of another server', 'mcp_servers = { other = { command = "x", env = { A = "1", arc = "x" } } }', false],
+    ['arc as an environment name over several lines', 'mcp_servers = {\n  other = {\n    command = "x",\n    env = {\n      arc = "x"\n    }\n  }\n}', false],
+    ['arc as a dotted field of another server', 'mcp_servers = { other.command = "x", other.arc = "x" }', false],
+    ['different server in the servers inline table', 'mcp_servers = { arcade = { command = "arc" } }', false],
+    ['quoted dot in the servers inline table', 'mcp_servers = { "arc.env" = { command = "arc" } }', false],
+    ['arc as an argument of another server', 'mcp_servers = { other = { command = "arc", args = ["a", "arc"] } }', false],
+    ['empty servers inline table', 'mcp_servers = {}', false],
+    ['root arc after the servers inline table', 'mcp_servers = { other = { command = "x" } }\narc = { command = "arc" }', false],
+    ['servers inline table under another table', '[other]\nmcp_servers = { arc = { command = "arc" } }', false],
+    ['servers inline table inside another inline table', 'other = { mcp_servers = { arc = { command = "arc" } } }', false],
+    ['servers inline table under a dotted key', 'other.mcp_servers = { arc = { command = "arc" } }', false],
+    ['servers inline table in a comment', '# mcp_servers = { arc = { command = "arc" } }', false],
+    ['servers inline table in a multiline string', 'notes = """\nmcp_servers = { arc = { command = "arc" } }\n"""', false],
   ];
   for (const [name, config, registered] of cases) {
     await t.test(name, async () => {
@@ -300,7 +354,7 @@ test('Codex bridge invocation detects ARC MCP registration in the dispatch home'
   }
 });
 
-test('linux claude child env sets CLAUDE_CODE_TMPDIR to the scratch root', {skip: process.platform === 'win32' && 'the linux temp root must be a POSIX path, and sandboxed Claude roles are held on win32 (D14)'}, async t => {
+test('linux claude child env sets CLAUDE_CODE_TMPDIR to the scratch root', {skip: process.platform === 'win32' && 'path notation: the linux temp root must be a POSIX path, which this host cannot provide'}, async t => {
   const build = async ({role = 'arc_tester', platform = 'claude', hostOs = 'linux', segment = 0} = {}) => {
     const hostPlatform = platform === 'claude' ? 'codex' : 'claude';
     const f = await createRoutingFixture(t, {hostPlatform, roles: {[role]: platform}});
@@ -347,7 +401,7 @@ test('toolchain default Implementer lease with go and uv renders preset env', ()
   const role = 'arc_implementer';
   const access = toolAccess({network: 'loopback', envPresets: ['go', 'uv']});
   const codex = buildCodexArgs({
-    role, profile: codexProfile(role), worktree: '/w', resultPath: '/result', toolContext: codexContext(role, '/w', access),
+    role, profile: codexProfile(role), worktree: '/w', resultPath: '/result', toolContext: codexContext(role, '/w', access), hostOs: 'darwin',
   });
   assert.ok(codex.includes('permissions.arc_bridge.network.allow_local_binding=true'));
   const {env} = JSON.parse(flagValue(claudeArgs(role, claudeContext(role, access)), '--settings'));
@@ -358,9 +412,9 @@ test('toolchain default Implementer lease with go and uv renders preset env', ()
   }
 });
 
-test('codex and claude render identical toolchain env', {skip: process.platform === 'win32' && "compares a Codex argv env with Claude settings using POSIX scratch paths; the Codex half is held on win32 (D14)"}, () => {
+test('codex and claude render identical toolchain env', () => {
   const buildContext = gradleHome => buildToolContext({
-    ...posixPins,
+    hostPlatform: 'darwin', // the scratch literals below are the darwin ones on every OS
     platform: 'codex', role: codexInput.role, dispatchId: '01234567-1111-4111-8111-111111111111', uid: 501,
     userHome: '/home/test', homes: {codex: '/config/codex', claude: '/config/claude'}, worktree: '/w',
     env: {GRADLE_USER_HOME: gradleHome}, toolAccess: toolAccess({network: 'loopback', envPresets: ['daemon-off', 'gradle', 'maven']}),
@@ -377,7 +431,7 @@ test('codex and claude render identical toolchain env', {skip: process.platform 
   assert.notEqual(argsDigest(argv), argsDigest(buildCodexArgs({...codexInput, toolContext: buildContext('/host/other-gradle')})));
 });
 
-test('codex and claude render identical env for new presets', {skip: process.platform === 'win32' && "compares a Codex argv env with Claude settings using POSIX scratch paths; the Codex half is held on win32 (D14)"}, () => {
+test('codex and claude render identical env for new presets', () => {
   const role = 'arc_tester';
   const context = codexContext(role, '/w', toolAccess({envPresets: ['deno', 'pnpm', 'poetry', 'uv']}));
   const codexEnv = codexEnvFromArgs(buildCodexArgs({...codexInput, toolContext: context}));
@@ -417,21 +471,21 @@ function assertDomainsDenyReads(files, {directories = [], env} = {}) {
   }
 }
 
-test('domains mode denies toolchain credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('domains mode denies toolchain credential reads', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   assertDomainsDenyReads(credentialReadPaths);
 });
 
-test('domains mode denies new stack credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('domains mode denies new stack credential reads', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   assertDomainsDenyReads(newCredentialFiles, {directories: [uvCredentials]});
 });
 
-test('domains mode denies moved gradle and cargo credential reads', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries and the Claude Read(//<path>) rule form for POSIX paths; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('domains mode denies moved gradle and cargo credential reads', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   assertDomainsDenyReads(['/host/gradle/gradle.properties', '/host/cargo/credentials.toml', '/host/cargo/credentials'], {
     env: {GRADLE_USER_HOME: '/host/gradle', CARGO_HOME: '/host/cargo'},
   });
 });
 
-test('Claude network settings for loopback, domains and sockets', {skip: process.platform === 'win32' && "asserts the exact Claude settings JSON with POSIX Read(//<path>) deny rules; its win32 form is asserted by the claudeReadRule and win32 settings tests below; reaching win32 also needs the held arc_tester role"}, () => {
+test('Claude network settings for loopback, domains and sockets', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form of the Read rules is asserted by the claudeReadRule test below'}, () => {
   const role = 'arc_tester';
   const loopback = claudeContext(role, toolAccess({network: 'loopback'}));
   const loopbackNetwork = {allowedDomains: ['localhost', '127.0.0.1'], allowLocalBinding: true, allowUnixSockets: [path.join(claudeScratch, 'sock')]};
@@ -488,12 +542,12 @@ test('other Claude roles have no allowedTools', () => {
 
 test('G1 fail still holds Claude writing roles', () => {
   for (const role of ['arc_implementer', 'arc_tester']) {
-    assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), policy: passPolicy({G1: 'fail'})}), /sandbox/i, role);
+    assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), policy: passPolicy({G1: 'fail'}), hostOs: 'darwin'}), /sandbox/i, role);
   }
 });
 
 test('Claude resume argv re-specifies model, effort, tools, permission and settings', () => {
-  const args = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), sessionId: 'abc-123', policy: passPolicy()});
+  const args = buildClaudeArgs({role: 'arc_implementer', profile: claudeProfile('arc_implementer'), sessionId: 'abc-123', policy: passPolicy(), hostOs: 'darwin'});
   assert.equal(flagValue(args, '--resume'), 'abc-123');
   for (const flag of ['--model', '--effort', '--tools', '--permission-mode', '--settings', '--append-system-prompt']) assert.ok(args.includes(flag), flag);
 });
@@ -546,7 +600,7 @@ test('Codex argv per role matches spec 5.5', () => {
   const worktree = '/work/repo', resultPath = '/work/out/result.txt';
   for (const role of ROUTING_ROLES) {
     const toolContext = codexContext(role, worktree);
-    const args = buildCodexArgs({role, profile: codexProfile(role), worktree, resultPath, policy: DEFAULT_POLICY, toolContext});
+    const args = buildCodexArgs({role, profile: codexProfile(role), worktree, resultPath, policy: DEFAULT_POLICY, toolContext, hostOs: 'darwin'});
     assert.equal(args[0] === '--search', role === 'arc_scouter');
     const rest = role === 'arc_scouter' ? args.slice(1) : args;
     assert.deepEqual(rest.slice(0, 5), ['exec', '--json', '-C', worktree, '-m']);
@@ -579,7 +633,7 @@ test('Codex writer sandbox mode argv equals base plus sorted env items', () => {
   }
 });
 
-test('Codex profile mode omits sandbox_mode and starts filesystem with R1 entries', {skip: process.platform === 'win32' && "asserts the Codex profile argv with POSIX filesystem entries; Codex is held on win32 (D14)"}, () => {
+test('Codex profile mode omits sandbox_mode and starts filesystem with R1 entries', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form is asserted by the win32 Codex arguments tests below'}, () => {
   const args = buildCodexArgs({...codexInput, toolContext: loopbackContext()});
   assert.ok(!args.some(arg => arg.startsWith('sandbox_mode=')));
   assert.deepEqual(args.slice(4, 8), ['-c', 'default_permissions="arc_bridge"', '-c', 'features.network_proxy=true']);
@@ -600,7 +654,7 @@ const MI1_PROFILE_SETTINGS = [
   '-c', 'approval_policy="never"',
   '-c', 'shell_environment_policy.set.TMPDIR="/private/tmp/arc-bridge-01234567/tmp"',
 ];
-test('Codex profile argv matches MI-1 recorded form', {skip: process.platform === 'win32' && "asserts the recorded Codex argv form with POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('Codex profile argv matches MI-1 recorded form', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes; the win32 form is asserted by the win32 Codex arguments tests below'}, () => {
   const toolContext = {...loopbackContext(), env: [['TMPDIR', '/private/tmp/arc-bridge-01234567/tmp']]};
   const model = ['-m', 'gpt-6-luna', '-c', 'model_reasoning_effort="low"', '-c',
     `developer_instructions=${JSON.stringify(codexInput.profile.instructions)}`];
@@ -615,7 +669,7 @@ test('missing protection entries throw', () => {
     {message: 'Codex profile protection entries missing'});
 });
 
-test('paths-only grant uses profile mode without network keys', {skip: process.platform === 'win32' && "asserts Codex profile-mode argv with POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('paths-only grant uses profile mode without network keys', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   const toolContext = codexContext(codexInput.role, '/w', toolAccess({paths: ['first', 'second']}));
   const args = buildCodexArgs({...codexInput, toolContext}, {toolPaths: {first: '/z/output', second: '/a/output'}});
   assert.ok(args.includes('default_permissions="arc_bridge"'));
@@ -623,7 +677,7 @@ test('paths-only grant uses profile mode without network keys', {skip: process.p
   assert.ok(!args.some(arg => arg === '--enable' || arg.includes('network_proxy') || arg.startsWith('permissions.arc_bridge.network.')));
 });
 
-test('domains renders none entries for readWhenExternal and env exclude', {skip: process.platform === 'win32' && "asserts Codex filesystem none entries for POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('domains renders none entries for readWhenExternal and env exclude', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   const toolContext = codexContext(codexInput.role, '/w', toolAccess({network: 'domains', domains: ['z.example.com', 'a.example.com']}));
   const forbidden = resolveForbidden({worktree: '/w', userHome: '/home/test', homes: {codex: '/config/codex'}});
   const denied = forbidden.readWhenExternal.map(entry => JSON.stringify(entry.path)).sort().map(key => `${key}="none"`);
@@ -633,7 +687,7 @@ test('domains renders none entries for readWhenExternal and env exclude', {skip:
   assert.deepEqual(args.slice(-5, -3), ['-c', `shell_environment_policy.exclude=${JSON.stringify(forbidden.envWhenExternal)}`]);
 });
 
-test('git entries follow CODEX_PROFILE_GIT_ENTRIES', {skip: process.platform === 'win32' && "asserts Codex git filesystem entries for POSIX paths; Codex is held on win32 (D14)"}, () => {
+test('git entries follow CODEX_PROFILE_GIT_ENTRIES', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   // Codex 0.170.0, 2026-11-24, MI-3
   assert.equal(dispatchPolicy.CODEX_PROFILE_GIT_ENTRIES, false);
   assert.deepEqual(codexArgs.codexFilesystemEntries(loopbackContext()), [['/w/.git', 'read'], ['/w/.codex', 'read']]);
@@ -649,7 +703,7 @@ test('Codex read roles ignore toolContext', () => {
 });
 
 test('Codex resume argv uses exec resume <tid>, -c sandbox_mode and no -C or --sandbox', () => {
-  const args = buildCodexArgs({role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY});
+  const args = buildCodexArgs({role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY, hostOs: 'darwin'});
   assert.deepEqual(args.slice(0, 4), ['exec', 'resume', 'tid-1', '--json']);
   assert.ok(args.includes('sandbox_mode="workspace-write"') && args.includes('approval_policy="never"'));
   assert.ok(!args.includes('-C') && !args.includes('--sandbox') && !args.includes('--skip-git-repo-check'));
@@ -659,7 +713,7 @@ test('Codex resume argv uses exec resume <tid>, -c sandbox_mode and no -C or --s
 
 test('Codex resume re-specifies top-level --search before exec for Scouter only', () => {
   for (const role of ROUTING_ROLES) {
-    const args = buildCodexArgs({role, profile: codexProfile(role), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY});
+    const args = buildCodexArgs({role, profile: codexProfile(role), worktree: '/work/repo', resultPath: '/work/out/r.txt', threadId: 'tid-1', policy: DEFAULT_POLICY, hostOs: 'darwin'});
     assert.equal(args.includes('--search'), role === 'arc_scouter', role);
     if (role === 'arc_scouter') assert.deepEqual(args.slice(0, 5), ['--search', 'exec', 'resume', 'tid-1', '--json']);
     else assert.deepEqual(args.slice(0, 4), ['exec', 'resume', 'tid-1', '--json']);
@@ -718,16 +772,471 @@ test('claudeReadRule uses the //c/dir form on win32 and keeps the POSIX bytes el
   }
 });
 
-test('Claude settings render win32 deny rules and leave denyRead paths unchanged', () => {
-  const role = 'arc_tester';
-  const reads = [{path: 'C:\\Users\\alice\\.aws', kind: 'dir'}, {path: 'C:\\Users\\alice\\.gitconfig', kind: 'file'}];
-  const toolContext = {
-    grants: {network: 'domains', domains: ['example.com'], paths: [], unixSockets: []}, scratch: 'C:\\scratch', env: [], secretEnvNames: [],
-    forbidden: {readWhenExternal: reads},
+// ---- Windows sandbox policy arguments (spec 4.1, 4.4, 4.5, 4.8)
+const PROFILE_ID = '0123456789abcdef0123456789abcdef';
+const WIN_DISPATCH = '01234567-89ab-cdef-0123-456789abcdef';
+const winLayout = {worktree: 'C:\\w', scratch: 'C:\\t\\s', denied: ['C:\\b', 'C:\\a', 'C:\\b'], profileId: PROFILE_ID};
+const WINDOWS_KINDS = ['read-only', 'workspace', 'workspace-loopback'];
+const windowsPass = {...DEFAULT_POLICY, gates: {...DEFAULT_POLICY.gates, GW1: 'pass', GW2: 'pass'}};
+const settingArgs = values => values.flatMap(value => ['-c', value]);
+const winCodexContext = (role, access = null, worktree = winLayout.worktree) => buildToolContext({
+  platform: 'codex', role, dispatchId: WIN_DISPATCH, uid: 'S-1-5-21-1', userHome: 'C:\\Users\\u', homes: {codex: 'C:\\Users\\u\\.codex'},
+  worktree, toolAccess: access, hostPlatform: 'win32', temp: {tmpdir: () => 'C:\\t', realpath: value => value, owned: () => true},
+});
+const winCodexInput = role => ({role, profile: codexProfile(role), worktree: winLayout.worktree, resultPath: 'C:\\r\\result.md',
+  hostOs: 'win32', denied: winLayout.denied, profileId: PROFILE_ID, policy: windowsPass});
+const SANDBOX_SETTING = /^(?:windows\.|sandbox_mode=|sandbox_workspace_write\.|default_permissions=|features\.|permissions\.)/;
+const sandboxSettings = args => args.flatMap((arg, index) => args[index - 1] === '-c' && SANDBOX_SETTING.test(arg) ? [arg] : []);
+
+test('windowsSandboxArgs matches spec 4.1', () => {
+  const workspace = [
+    'windows.sandbox="mxc"', 'default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.extends=":workspace"',
+    String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.filesystem={"C:\\w\\.git"="read","C:\\w\\.codex"="read","C:\\a"="none","C:\\b"="none"}`,
+  ];
+  assert.deepEqual(codexArgs.windowsSandboxArgs('read-only', winLayout), settingArgs(['windows.sandbox="mxc"', 'sandbox_mode="read-only"']));
+  assert.deepEqual(codexArgs.windowsSandboxArgs('workspace', winLayout), settingArgs(workspace));
+  assert.deepEqual(codexArgs.windowsSandboxArgs('workspace-loopback', winLayout), settingArgs([
+    'windows.sandbox="mxc"', 'default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"', 'features.network_proxy=true',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.extends=":workspace"',
+    String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.filesystem={"C:\\w\\.git"="read","C:\\w\\.codex"="read","C:\\a"="none","C:\\b"="none"}`,
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.enabled=true',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.domains={"127.0.0.1"="allow"}',
+    'permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.allow_local_binding=true',
+    String.raw`permissions.arc_bridge_0123456789abcdef0123456789abcdef.network.unix_sockets={"C:\\t\\s\\sock"="allow"}`,
+  ]));
+  assert.throws(() => codexArgs.windowsSandboxArgs('danger-full-access', winLayout), /sandbox kind/i);
+});
+
+test('windowsSandboxArgs refuses a malformed profile id', () => {
+  const malformed = ['', null, undefined, PROFILE_ID.toUpperCase(), PROFILE_ID.slice(1), PROFILE_ID + '0', WIN_DISPATCH, PROFILE_ID + '\n'];
+  for (const profileId of malformed) {
+    for (const kind of WINDOWS_KINDS) assert.throws(() => codexArgs.windowsSandboxArgs(kind, {...winLayout, profileId}), /profile id/i, `${kind} ${profileId}`);
+    for (const role of ['arc_implementer', 'arc_tester']) {
+      assert.throws(() => buildCodexArgs({...winCodexInput(role), toolContext: winCodexContext(role), profileId}), /profile id/i, `${role} ${profileId}`);
+    }
+  }
+  const {profileId, ...withoutId} = winCodexInput('arc_tester');
+  assert.throws(() => buildCodexArgs({...withoutId, toolContext: winCodexContext('arc_tester')}), /profile id/i);
+});
+
+test('the G1 probe measures the same policy arguments', () => {
+  for (const kind of WINDOWS_KINDS) {
+    for (const denied of [[], winLayout.denied]) {
+      const layout = {...winLayout, denied};
+      assert.deepEqual(codexArgs.windowsSandboxArgs(kind, layout), policyArgs(kind, layout), kind);
+    }
+  }
+});
+
+test('windowsSandboxRequest covers every role', () => {
+  const writers = ['arc_implementer', 'arc_tester'];
+  const requestFor = (platform, role, grants, hostOs = 'win32') => codexArgs.windowsSandboxRequest({platform, role, grants, hostOs});
+  const grantsOf = network => ({network, domains: network === 'domains' ? ['example.com'] : [], unixSockets: [], paths: [], services: [], envPresets: [], mechanisms: []});
+  for (const role of ROUTING_ROLES) {
+    const writer = writers.includes(role), grants = writer ? grantsOf('loopback') : null;
+    for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+      for (const hostOs of ['darwin', 'linux']) assert.equal(requestFor(platform, role, grants, hostOs), null, `${platform} ${role} ${hostOs}`);
+    }
+    for (const platform of ['gemini', 'grok', ...(writer ? [] : ['claude'])]) assert.equal(requestFor(platform, role, grants), null, `${platform} ${role}`);
+    if (!writer) {
+      const {args, ...fields} = requestFor('codex', role, null);
+      assert.deepEqual(fields, {kind: 'read-only', commandTool: false, sandboxCli: 'codex', minCliVersion: null}, role);
+      assert.deepEqual(args(winLayout), codexArgs.windowsSandboxArgs('read-only', winLayout), role);
+    }
+  }
+  for (const role of writers) {
+    for (const [platform, commandTool, minCliVersion] of [['codex', false, null], ['claude', true, '2.1.358']]) {
+      for (const [network, kind] of [[null, 'workspace'], ['loopback', 'workspace-loopback']]) {
+        const {args, ...fields} = requestFor(platform, role, grantsOf(network));
+        assert.deepEqual(fields, {kind, commandTool, sandboxCli: 'codex', minCliVersion}, `${platform} ${role} ${network}`);
+        assert.deepEqual(args(winLayout), codexArgs.windowsSandboxArgs(kind, winLayout));
+      }
+      for (const grants of [null, grantsOf('domains'), grantsOf('full'), grantsOf(undefined)]) {
+        assert.throws(() => requestFor(platform, role, grants), {reasonCode: 'permission_scope_unverified'}, `${platform} ${role} ${grants?.network}`);
+      }
+    }
+  }
+});
+
+test('win32 Codex arguments carry the shared sandbox arguments in order', () => {
+  for (const role of ROUTING_ROLES) {
+    const writer = ['arc_implementer', 'arc_tester'].includes(role);
+    const variants = writer ? [['workspace', null], ['workspace-loopback', toolAccess({network: 'loopback'})]] : [['read-only', null]];
+    for (const [kind, access] of variants) {
+      for (const threadId of [null, 'tid-1']) {
+        const toolContext = winCodexContext(role, access);
+        const args = buildCodexArgs({...winCodexInput(role), toolContext, threadId});
+        const shared = codexArgs.windowsSandboxArgs(kind, {...winLayout, scratch: writer ? toolContext.scratch : winLayout.scratch});
+        assert.deepEqual(settingArgs(sandboxSettings(args)), shared, `${role} ${kind} ${threadId}`);
+        assert.equal(args[args.indexOf('-c') + 1], 'windows.sandbox="mxc"');
+        const prefix = [...(role === 'arc_scouter' ? ['--search'] : []), 'exec', ...(threadId ? ['resume', threadId, '--json'] : ['--json', '-C', 'C:\\w'])];
+        assert.deepEqual(args.slice(0, prefix.length + 1), [...prefix, '-c']);
+        // Everything else keeps the macOS order.
+        const others = values => values.filter((arg, index) => !SANDBOX_SETTING.test(arg) && !(arg === '-c' && SANDBOX_SETTING.test(values[index + 1] ?? '')));
+        const darwin = buildCodexArgs({...winCodexInput(role), hostOs: 'darwin', worktree: '/w', resultPath: '/result', toolContext: toolContext && {...toolContext, worktree: '/w'}, threadId});
+        assert.deepEqual(others(args), others(darwin).map(arg => arg === '/w' ? 'C:\\w' : arg === '/result' ? 'C:\\r\\result.md' : arg));
+        if (writer) for (const name of ['TEMP', 'TMP']) assert.ok(args.includes(`shell_environment_policy.set.${name}=${JSON.stringify(toolContext.scratch)}`));
+      }
+    }
+  }
+});
+
+test('win32 Codex writer never uses workspace-write', () => {
+  for (const role of ['arc_implementer', 'arc_tester']) {
+    for (const access of [null, toolAccess({network: 'loopback'})]) {
+      const args = buildCodexArgs({...winCodexInput(role), toolContext: winCodexContext(role, access)});
+      assert.ok(!args.includes('sandbox_mode="workspace-write"'));
+      assert.ok(!args.some(arg => arg.startsWith('sandbox_workspace_write.')));
+      assert.ok(args.includes(`default_permissions="arc_bridge_${PROFILE_ID}"`));
+    }
+    for (const toolContext of [null, undefined]) {
+      assert.throws(() => buildCodexArgs({...winCodexInput(role), toolContext}), {reasonCode: 'permission_scope_unverified'});
+    }
+    assert.throws(() => buildCodexArgs({...winCodexInput(role), toolContext: winCodexContext(role, toolAccess({network: 'domains', domains: ['example.com']}))}),
+      {reasonCode: 'permission_scope_unverified'});
+  }
+});
+
+const WINDOWS_HELD_ROLES = [...ROUTING_ROLES.map(role => ['codex', role]), ['claude', 'arc_implementer'], ['claude', 'arc_tester']];
+const unmeasuredMessage = label => `Delegating this role to ${label} on Windows is not available yet: the platform's sandbox has not been measured on Windows. Route this role to a native platform or use Standalone.`;
+
+test('platformSandboxHold orders gate and build checks', () => {
+  const hold = (platform, role, osRelease, policy) => codexArgs.platformSandboxHold({platform, role, hostOs: 'win32', osRelease, policy});
+  for (const [platform, role] of WINDOWS_HELD_ROLES) {
+    const unmeasured = {reasonCode: 'platform_sandbox_unmeasured', message: unmeasuredMessage(platform === 'codex' ? 'Codex' : 'Claude')};
+    for (const osRelease of [undefined, '10.0.19045', '10.0.26200']) assert.deepEqual(hold(platform, role, osRelease, windowsClosed), unmeasured, `${platform} ${role} ${osRelease}`);
+    for (const osRelease of ['10.0.19045', '10.0.26099', 'unknown', '', '10.0', '26200', '10.0.26200-x']) {
+      assert.deepEqual(hold(platform, role, osRelease, windowsPass),
+        {reasonCode: 'windows_sandbox_unsupported', message: dispatchPolicy.reason('windows_sandbox_unsupported').releaseCondition}, `${platform} ${role} ${osRelease}`);
+    }
+    for (const osRelease of ['10.0.26100', '10.0.26200']) assert.equal(hold(platform, role, osRelease, windowsPass), null, `${platform} ${role} ${osRelease}`);
+  }
+  // Each gate opens its own platform only.
+  const only = gate => ({...windowsClosed, gates: {...windowsClosed.gates, [gate]: 'pass'}});
+  assert.equal(hold('codex', 'arc_tester', '10.0.26200', only('GW1')), null);
+  assert.equal(hold('claude', 'arc_tester', '10.0.26200', only('GW1')).reasonCode, 'platform_sandbox_unmeasured');
+  assert.equal(hold('claude', 'arc_tester', '10.0.26200', only('GW2')), null);
+  assert.equal(hold('codex', 'arc_tester', '10.0.26200', only('GW2')).reasonCode, 'platform_sandbox_unmeasured');
+  for (const [platform, roles] of [['grok', ROUTING_ROLES], ['gemini', ['arc_implementer', 'arc_tester']]]) {
+    for (const role of roles) assert.equal(hold(platform, role, '10.0.26200', windowsPass).reasonCode, 'platform_sandbox_unmeasured', `${platform} ${role}`);
+  }
+});
+
+test('Windows gate values other than pass stay held', () => {
+  const hold = (platform, gates) => codexArgs.platformSandboxHold({platform, role: 'arc_tester', hostOs: 'win32', osRelease: '10.0.26200', policy: {...DEFAULT_POLICY, gates}});
+  for (const [platform, gate] of [['codex', 'GW1'], ['claude', 'GW2']]) {
+    assert.equal(DEFAULT_POLICY.gates[gate], 'pass');
+    assert.equal(hold(platform, {[gate]: 'pass'}), null);
+    for (const value of ['approval', 'conditional', 'unmeasured', 'PASS', true, undefined, null]) {
+      assert.equal(hold(platform, {...windowsPass.gates, [gate]: value})?.reasonCode, 'platform_sandbox_unmeasured', `${gate} ${value}`);
+    }
+    assert.equal(hold(platform, {})?.reasonCode, 'platform_sandbox_unmeasured');
+    // A policy without gates uses the recorded results.
+    assert.equal(hold(platform, undefined), null);
+  }
+});
+
+// Outside Windows the verified Temp root has no real counterpart, so stand in for the two native calls behind it.
+function windowsTemp(t) {
+  if (process.platform === 'win32') return;
+  const native = loadRuntimeNative(), realpath = realpathSync.native, temp = tmpdir();
+  t.mock.method(realpathSync, 'native', value => value === temp ? 'C:\\t' : realpath(value));
+  t.mock.method(native, 'openRoot', () => openSync(temp, 'r'));
+  const owner = Object.getOwnPropertyDescriptor(native, 'ownerIsCurrentUser');
+  Object.defineProperty(native, 'ownerIsCurrentUser', {value: () => true, configurable: true});
+  t.after(() => owner ? Object.defineProperty(native, 'ownerIsCurrentUser', owner) : delete native.ownerIsCurrentUser);
+}
+
+async function codexInvocations(t) {
+  const f = await createRoutingFixture(t, {hostPlatform: 'claude', roles: Object.fromEntries(ROUTING_ROLES.map(role => [role, 'codex']))});
+  await f.cli('codex', {version: 'codex-cli 0.180.0'});
+  const build = async ({role = 'arc_tester', dispatchId = WIN_DISPATCH, toolAccess: access, ...extra} = {}) => {
+    const profile = await fs.readFile(path.join(f.codexHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.toml`));
+    return buildBridgeInvocation({
+      lease: {version: 2, role, route: 'bridge', hostPlatform: 'claude', targetPlatform: 'codex', segment: 0, dispatchId, sessionId: null, ...(access ? {toolAccess: access} : {}),
+        profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
+      config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'result'), userHome: f.userHome, env: f.env,
+      policy: windowsPass, hostOs: 'win32', windowsSandbox: {osRelease: '10.0.26200'}, ...extra,
+    });
   };
-  const settings = JSON.parse(flagValue(buildClaudeArgs({role, profile: claudeProfile(role), toolContext, hostOs: 'win32'}), '--settings'));
-  assert.deepEqual(settings.permissions.deny, ['Edit(./.git/**)', 'Read(//c/Users/alice/.aws/**)', 'Read(//c/Users/alice/.gitconfig)']);
-  assert.deepEqual(settings.sandbox.filesystem.denyRead, reads.map(entry => entry.path));
-  assert.throws(() => buildClaudeArgs({role, profile: claudeProfile(role), hostOs: 'win32',
-    toolContext: {...toolContext, forbidden: {readWhenExternal: [{path: '\\\\srv\\share\\x', kind: 'file'}]}}}), {reasonCode: 'permission_scope_unverified'});
+  return {f, build};
+}
+
+test('win32 dispatches use their own profile name', async t => {
+  windowsTemp(t);
+  const {build} = await codexInvocations(t);
+  const first = await build(), again = await build();
+  assert.ok(first.args.includes('default_permissions="arc_bridge_0123456789abcdef0123456789abcdef"'));
+  assert.equal(first.argsDigest, again.argsDigest);
+  const other = await build({dispatchId: 'fedcba98-7654-3210-fedc-ba9876543210'});
+  assert.ok(other.args.includes('default_permissions="arc_bridge_fedcba9876543210fedcba9876543210"'));
+  assert.notEqual(other.argsDigest, first.argsDigest);
+  await assert.rejects(build({dispatchId: 'not-a-dispatch-id'}), {reasonCode: 'permission_scope_unverified'});
+  const access = {network: 'loopback', domains: [], unixSockets: [], paths: [], services: [], envPresets: []};
+  const darwin = await build({hostOs: 'darwin', toolAccess: access});
+  assert.ok(darwin.args.includes('default_permissions="arc_bridge"'));
+  assert.ok(darwin.args.every(arg => !arg.includes('arc_bridge_') && !arg.startsWith('windows.')));
+});
+
+test('win32 Codex invocation holds behind a closed gate and records the measured sandbox types', async t => {
+  windowsTemp(t);
+  const {build} = await codexInvocations(t);
+  for (const role of ROUTING_ROLES) {
+    await assert.rejects(build({role, policy: windowsClosed}), {reasonCode: 'platform_sandbox_unmeasured', message: unmeasuredMessage('Codex')}, role);
+    await assert.rejects(build({role, windowsSandbox: {osRelease: '10.0.19045'}}), {reasonCode: 'windows_sandbox_unsupported'}, role);
+    const writer = ['arc_implementer', 'arc_tester'].includes(role);
+    const invocation = await build({role});
+    assert.equal((await build({role, policy: undefined})).argsDigest, invocation.argsDigest, role);
+    assert.equal(invocation.expected.sandboxMode, writer ? 'workspace-write' : 'read-only', role);
+    assert.equal(invocation.expected.approvalPolicy, 'never');
+    assert.equal(invocation.args[invocation.args.indexOf('-c') + 1], 'windows.sandbox="mxc"', role);
+  }
+});
+
+test('win32 Codex invocations turn off every registered ARC server', async t => {
+  windowsTemp(t);
+  const {f, build} = await codexInvocations(t);
+  const off = {arc: 'mcp_servers.arc.enabled=false', 'arc-pair': 'mcp_servers.arc-pair.enabled=false'};
+  for (const names of [[], ['arc'], ['arc-pair'], ['arc', 'arc-pair']]) {
+    for (const config of [names.map(name => `[mcp_servers.${name}]\ncommand = "node"\n`).join(''), `mcp_servers = { ${names.map(name => `${name} = { command = "node" }`).join(', ')} }\n`]) {
+      await fs.writeFile(path.join(f.codexHome, 'config.toml'), config);
+      for (const role of ROUTING_ROLES) {
+        const {args} = await build({role});
+        assert.deepEqual(args.filter(arg => arg.startsWith('mcp_servers.')), names.map(name => off[name]), `${role} ${config}`);
+      }
+    }
+  }
+});
+
+test('win32 Codex writers cannot read the credentials that exist', async t => {
+  windowsTemp(t);
+  const {f, build} = await codexInvocations(t);
+  const denied = args => args.flatMap(arg => {
+    const table = /^permissions\.arc_bridge_[0-9a-f]{32}\.filesystem=\{(.*)\}$/.exec(arg);
+    return table ? [...table[1].matchAll(/("(?:[^"\\]|\\.)*")="none"/g)].map(match => JSON.parse(match[1])) : [];
+  });
+  const claude = path.join(f.userHome, '.claude', '.credentials.json'), codex = path.join(f.codexHome, 'auth.json');
+  for (const file of [claude, codex]) await fs.rm(file, {force: true});
+  assert.deepEqual(denied((await build()).args), []);
+  await fs.writeFile(codex, '{}');
+  assert.deepEqual(denied((await build()).args), [codex]);
+  await fs.mkdir(path.dirname(claude), {recursive: true});
+  await fs.writeFile(claude, '{}');
+  for (const role of ['arc_implementer', 'arc_tester']) assert.deepEqual(denied((await build({role})).args), [claude, codex].sort(), role);
+  for (const options of [{role: 'arc_reviewer'}, {hostOs: 'darwin'}]) {
+    const {args} = await build(options);
+    assert.ok(args.every(arg => !arg.includes('="none"')), JSON.stringify(options));
+  }
+});
+
+test('win32 Codex command lines fit the Windows limit', async t => {
+  const f = await createRoutingFixture(t, {hostPlatform: 'codex'});
+  const worktree = 'C:\\' + 'w'.repeat(117);
+  assert.equal(worktree.length, 120);
+  const resultPath = path.win32.join(worktree, '.git\\arc\\workflows', 'w'.repeat(40), 'dispatches', WIN_DISPATCH, 'segments\\10\\result.txt');
+  const lengths = {};
+  for (const role of ROUTING_ROLES) {
+    const profile = parseCompositeProfile('codex', await fs.readFile(path.join(f.codexHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.toml`)));
+    const args = buildCodexArgs({...winCodexInput(role), profile, worktree, resultPath, threadId: null, arcMcpRegistered: true,
+      toolContext: winCodexContext(role, ['arc_implementer', 'arc_tester'].includes(role) ? toolAccess({network: 'loopback'}) : null, worktree),
+      denied: ['C:\\Users\\somebody\\.claude\\.credentials.json', 'C:\\Users\\somebody\\.codex\\auth.json']});
+    const command = launcherInvocation({launcher: 'C:\\Users\\somebody\\AppData\\Roaming\\npm\\node_modules\\arc\\prebuilds\\win32-x64\\arc-launcher.exe',
+      jobName: 'Local\\arc-' + 'j'.repeat(80), noWindow: true, file: 'C:\\Program Files\\nodejs\\node.exe',
+      args: ['C:\\Users\\somebody\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js', ...args]});
+    lengths[role] = windowsCommandLineLength(command.file, command.args);
+  }
+  t.diagnostic(JSON.stringify(lengths));
+  assert.equal(WINDOWS_COMMAND_LINE_LIMIT, 32000);
+  for (const [role, length] of Object.entries(lengths)) assert.ok(length <= WINDOWS_COMMAND_LINE_LIMIT, `${role} ${length}`);
+});
+
+// ---- Windows Claude writers (spec 4.6, 4.8)
+const WRITERS = ['arc_implementer', 'arc_tester'];
+const winClaudeContext = (role, access = null, worktree = 'C:\\w') => buildToolContext({
+  platform: 'claude', role, dispatchId: WIN_DISPATCH, uid: 'S-1-5-21-1', userHome: 'C:\\u', homes: {claude: 'C:\\u\\.claude'},
+  worktree, toolAccess: access, hostPlatform: 'win32', temp: {tmpdir: () => 'C:\\t', realpath: value => value, owned: () => true},
+});
+const MCP_CONFIG = 'C:\\w\\.git\\arc\\bridge-shell.mcp.json';
+const winClaudeInput = (role, access) => ({role, profile: claudeProfile(role), policy: windowsPass, hostOs: 'win32', mcpConfigPath: MCP_CONFIG,
+  claudeHome: 'C:\\u\\.claude', toolContext: winClaudeContext(role, access)});
+const WINDOWS_GUIDANCE = String.raw`# Windows command tool
+- Bash is not available in this session. Run every command with the ~mcp__bridge_shell__run~ tool. It runs inside a sandbox: only the worktree, ~C:\t\arc-bridge-01234567~ and TEMP are writable, ~.git~ and ~.codex~ are read-only, and external hosts are unreachable. 127.0.0.1 is reachable only when this dispatch grants loopback.
+- TEMP is private to one command and is deleted when that command ends. Put files that a later command needs under ~C:\t\arc-bridge-01234567~.
+- Pass exactly one of ~argv~ (an array, no shell) or ~command~ with ~shell~ (~powershell~ by default, or ~cmd~). Windows PowerShell 5.1 has no ~&&~; use ~shell: "cmd"~ for it.
+- Call npm and npx as ~npm.cmd~ and ~npx.cmd~ in PowerShell, or use ~shell: "cmd"~.
+- Git Bash and other msys programs do not start in this sandbox. Run Git as ~git.exe~. Report a check that needs Bash as a host-only environment constraint.
+- PowerShell reports a failed native command as exit code 1. Use ~argv~, or end with ~exit $LASTEXITCODE~, when the exact code matters.
+- CLI home folders such as ~~/.claude~ are unreadable from commands. Use the Read tool for ARC references.`
+  .replace('~~/.claude~', '`~/.claude`').replaceAll(/~(?!\/)/g, '`');
+
+test('win32 Claude writers use restricted mode and the command tool', () => {
+  const settings = '{"permissions":{"allow":["Read(//c/u/.claude/skills/arc/**)"],"deny":["Edit(./.git/**)","Edit(./.codex/**)","Edit(//c/u/.claude/skills/arc/**)"]}}';
+  for (const [role, tools, mode] of [['arc_implementer', 'Read,Grep,Glob,Write,Edit', 'acceptEdits'], ['arc_tester', 'Read,Grep,Glob', 'default']]) {
+    assert.ok(claudeProfile(role).tools.includes('Bash'));
+    for (const access of [null, toolAccess({network: 'loopback'})]) {
+      const expected = ['-p', '--restricted', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low',
+        '--append-system-prompt', `Be careful.\nLine two.\n\n${WINDOWS_GUIDANCE}`, '--tools', tools, '--permission-mode', mode,
+        '--allowedTools', 'mcp__bridge_shell__run', '--add-dir', 'C:\\u\\.claude\\skills\\arc', '--settings', settings, '--strict-mcp-config', '--mcp-config', MCP_CONFIG];
+      assert.deepEqual(buildClaudeArgs(winClaudeInput(role, access)), expected, role);
+      assert.deepEqual(buildClaudeArgs({...winClaudeInput(role, access), sessionId: 'abc-123'}), [...expected, '--resume', 'abc-123'], role);
+    }
+  }
+});
+
+test('win32 Claude writers leave out the pair tools', () => {
+  for (const role of WRITERS) {
+    const input = winClaudeInput(role), tools = [...input.profile.tools, 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'];
+    assert.deepEqual(buildClaudeArgs({...input, profile: {...input.profile, tools}}), buildClaudeArgs(input), role);
+  }
+});
+
+test('win32 Claude writer settings hold only permission rules', () => {
+  for (const role of WRITERS) {
+    assert.deepEqual(JSON.parse(flagValue(buildClaudeArgs(winClaudeInput(role)), '--settings')),
+      {permissions: {allow: ['Read(//c/u/.claude/skills/arc/**)'], deny: ['Edit(./.git/**)', 'Edit(./.codex/**)', 'Edit(//c/u/.claude/skills/arc/**)']}}, role);
+  }
+});
+
+test('win32 Claude writers open the ARC references only together with the rule that denies writing there', () => {
+  const missing = () => { throw Object.assign(Error('missing'), {code: 'ENOENT'}); };
+  const cases = [
+    ['C:\\u\\.claude', missing, ['//c/u/.claude/skills/arc']],
+    ['D:\\homes\\kim\\.claude', value => value, ['//d/homes/kim/.claude/skills/arc']],
+    // An 8.3 name and a junction: the folder that is really opened is denied as well.
+    ['C:\\Users\\SOMEBO~1\\.claude', value => value.replace('SOMEBO~1', 'somebody'), ['//c/Users/SOMEBO~1/.claude/skills/arc', '//c/Users/somebody/.claude/skills/arc']],
+    ['C:\\u\\.claude', () => 'D:\\store\\arc', ['//c/u/.claude/skills/arc', '//d/store/arc']],
+  ];
+  for (const role of WRITERS) for (const sessionId of [null, 'abc-123']) for (const [claudeHome, realpath, folders] of cases) {
+    const label = `${role} ${sessionId} ${claudeHome}`;
+    const args = buildClaudeArgs({...winClaudeInput(role), sessionId, claudeHome, realpath});
+    const at = args.indexOf('--add-dir');
+    assert.ok(at > 0 && args.lastIndexOf('--add-dir') === at, label);
+    assert.equal(args[at + 1], claudeHome + '\\skills\\arc', label);
+    // The option takes several values, so an option must follow its one folder.
+    assert.match(args[at + 2], /^--/, label);
+    assert.deepEqual(JSON.parse(flagValue(args, '--settings')).permissions.deny, ['Edit(./.git/**)', 'Edit(./.codex/**)', ...folders.map(name => `Edit(${name}/**)`)], label);
+  }
+  // A real folder that no rule can name, or that cannot be read, must not be opened.
+  for (const realpath of [() => '\\\\server\\share\\arc', () => { throw Object.assign(Error('denied'), {code: 'EPERM'}); }]) {
+    assert.throws(() => buildClaudeArgs({...winClaudeInput('arc_implementer'), realpath}), {reasonCode: 'permission_scope_unverified'});
+  }
+});
+
+test('win32 Claude writers hold when a rule could read the references folder as a pattern', () => {
+  const same = value => value;
+  for (const role of WRITERS) for (const sessionId of [null, 'abc-123']) {
+    const build = (claudeHome, realpath) => buildClaudeArgs({...winClaudeInput(role), sessionId, claudeHome, realpath});
+    for (const name of ['data[1]', 'a[b', 'a]b', '{a,b}', 'a{b', 'a}b', 'a*b', 'a?b']) {
+      const label = `${role} ${sessionId} ${name}`;
+      assert.throws(() => build(`D:\\${name}\\.claude`, same), {reasonCode: 'permission_scope_unverified'}, `${label} written`);
+      assert.throws(() => build('C:\\u\\.claude', () => `D:\\${name}\\claude\\skills\\arc`), {reasonCode: 'permission_scope_unverified'}, `${label} real`);
+    }
+    // Claude Code 2.1.358 matches these names literally.
+    for (const name of ['Kim (work)', 'a(b', 'a)b', 'KIMYUN~1', '!a', 'a!b', '#a', '$HOME', '%USERPROFILE%', '@(a)', "a'b", 'a&b', 'a,b', 'a^b', '김윤호']) {
+      const deny = JSON.parse(flagValue(build('C:\\u\\.claude', () => `D:\\${name}\\arc`), '--settings')).permissions.deny;
+      assert.deepEqual(deny.slice(2), ['Edit(//c/u/.claude/skills/arc/**)', `Edit(//d/${name}/arc/**)`], name);
+      assert.doesNotThrow(() => build(`D:\\${name}\\.claude`, same), name);
+    }
+  }
+});
+
+test('the Windows guidance is appended only for win32 Claude writers', () => {
+  assert.equal(codexArgs.WINDOWS_COMMAND_TOOL_GUIDANCE.replaceAll('<S>', 'C:\\t\\arc-bridge-01234567'), WINDOWS_GUIDANCE);
+  for (const role of ROUTING_ROLES) {
+    for (const hostOs of ['win32', 'darwin', 'linux']) {
+      const windowsWriter = hostOs === 'win32' && WRITERS.includes(role);
+      const args = buildClaudeArgs({...winClaudeInput(role), hostOs, ...(windowsWriter ? {} : {toolContext: null})});
+      assert.equal(flagValue(args, '--append-system-prompt'), 'Be careful.\nLine two.' + (windowsWriter ? `\n\n${WINDOWS_GUIDANCE}` : ''), `${role} ${hostOs}`);
+    }
+  }
+  // A scratch path is text, not a replacement pattern.
+  const context = {...winClaudeContext('arc_tester'), scratch: 'C:\\$&\\$`'};
+  assert.ok(flagValue(buildClaudeArgs({...winClaudeInput('arc_tester'), toolContext: context}), '--append-system-prompt').includes('needs under `C:\\$&\\$``.'));
+});
+
+test('a win32 Claude writer without its command tool inputs throws', () => {
+  for (const role of WRITERS) {
+    for (const missing of [{mcpConfigPath: null}, {mcpConfigPath: undefined}, {mcpConfigPath: ''}, {mcpConfigPath: 'bridge-shell.mcp.json'}, {claudeHome: null}, {claudeHome: undefined}, {claudeHome: ''},
+      {claudeHome: '\\\\server\\share\\.claude'}, {toolContext: null}]) {
+      assert.throws(() => buildClaudeArgs({...winClaudeInput(role), ...missing}), `${role} ${JSON.stringify(missing)}`);
+    }
+    assert.throws(() => buildClaudeArgs(winClaudeInput(role, toolAccess({network: 'domains', domains: ['example.com']}))), {reasonCode: 'permission_scope_unverified'}, role);
+  }
+});
+
+test('other Claude configurations keep their arguments', () => {
+  const unused = {mcpConfigPath: MCP_CONFIG, claudeHome: 'C:\\u\\.claude'};
+  const {combinations} = readBridgeArgsGolden();
+  for (const {key, platform, inputs} of bridgeArgsCases()) {
+    if (platform !== 'claude') continue;
+    const expected = [...combinations[key]];
+    // The golden JSON is older than the web tools of the Scouter (bridge-args-golden.test.mjs).
+    if (inputs.role === 'arc_scouter') expected.splice(expected.indexOf('--permission-mode') + 2, 0, '--allowedTools', 'WebFetch,WebSearch');
+    for (const hostOs of ['darwin', 'linux', 'win32']) assert.deepEqual(buildClaudeArgs({...inputs, ...unused, hostOs}), expected, `${key} ${hostOs}`);
+  }
+  for (const role of WRITERS) {
+    const input = {role, profile: claudeProfile(role), toolContext: claudeContext(role)};
+    const darwin = buildClaudeArgs({...input, hostOs: 'darwin'});
+    assert.deepEqual(darwin, ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low',
+      '--append-system-prompt', 'Be careful.\nLine two.', '--tools', CLAUDE_TOOLS[role].join(','), '--permission-mode', role === 'arc_implementer' ? 'acceptEdits' : 'default',
+      '--settings', JSON.stringify({...d2Prime, env: Object.fromEntries(input.toolContext.env)}), '--strict-mcp-config']);
+    for (const hostOs of ['darwin', 'linux']) assert.deepEqual(buildClaudeArgs({...input, ...unused, hostOs}), darwin, `${role} ${hostOs}`);
+  }
+});
+
+test('win32 Claude invocations name the command tool of their own segment', async t => {
+  windowsTemp(t);
+  const f = await createRoutingFixture(t, {hostPlatform: 'codex', roles: Object.fromEntries([...WRITERS, 'arc_planner'].map(role => [role, 'claude']))});
+  await f.cli('claude', {version: '2.1.358 (Claude Code)'});
+  // Outside Windows the fixture home has no drive letter, so stand in for one where the rule is built.
+  if (process.platform !== 'win32') {
+    const join = path.win32.join;
+    t.mock.method(path.win32, 'join', (first, ...rest) => join(first.startsWith('/') ? 'C:' + first : first, ...rest));
+  }
+  const build = async (role, {segment = 0, ...extra} = {}) => {
+    const profile = await fs.readFile(path.join(f.claudeHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.md`));
+    return buildBridgeInvocation({
+      lease: {version: 2, role, route: 'bridge', hostPlatform: 'codex', targetPlatform: 'claude', segment, dispatchId: WIN_DISPATCH, sessionId: segment ? 'session-1' : null,
+        profileHash: 'sha256:' + createHash('sha256').update(profile).digest('hex')},
+      config: f.config, homes: f.homes, worktree: f.cwd, resultPath: path.join(f.base, 'segments', String(segment), 'result.md'), userHome: f.userHome, env: f.env,
+      policy: windowsPass, hostOs: 'win32', windowsSandbox: {osRelease: '10.0.26200'}, ...extra,
+    });
+  };
+  for (const role of WRITERS) {
+    await assert.rejects(build(role, {policy: windowsClosed}), {reasonCode: 'platform_sandbox_unmeasured'}, role);
+    assert.equal((await build(role, {policy: undefined})).argsDigest, (await build(role)).argsDigest, role);
+    for (const segment of [0, 1]) {
+      const invocation = await build(role, {segment}), again = await build(role, {segment});
+      const tools = flagValue(invocation.args, '--tools').split(',');
+      assert.deepEqual(tools, CLAUDE_TOOLS[role].filter(tool => tool !== 'Bash'));
+      assert.equal(flagValue(invocation.args, '--mcp-config'), path.join(f.base, 'segments', String(segment), 'bridge-shell.mcp.json'));
+      assert.deepEqual(invocation.expected, {model: 'haiku', effort: 'low', tools: [...tools, COMMAND_TOOL_NAME], mcpTools: [COMMAND_TOOL_NAME],
+        permissionMode: ROLE_BRIDGE_PERMISSIONS.claude[role].permissionMode});
+      assert.ok(!invocation.expected.tools.includes('Bash') && !invocation.args.includes('--safe-mode'));
+      assert.equal(invocation.args.includes('--resume'), segment === 1);
+      assert.equal(invocation.argsDigest, again.argsDigest);
+    }
+  }
+  const reader = await build('arc_planner');
+  assert.ok(!Object.hasOwn(reader.expected, 'mcpTools') && reader.args.includes('--safe-mode') && !reader.args.includes('--mcp-config'));
+});
+
+test('win32 Claude writer command lines fit the Windows limit', async t => {
+  const f = await createRoutingFixture(t, {hostPlatform: 'claude'});
+  const worktree = 'C:\\' + 'w'.repeat(117), home = 'C:\\Users\\somebody';
+  assert.equal(worktree.length, 120);
+  const mcpConfigPath = path.win32.join(worktree, '.git\\arc\\workflows', 'w'.repeat(40), 'dispatches', WIN_DISPATCH, 'segments\\10\\bridge-shell.mcp.json');
+  const lengths = {};
+  for (const role of WRITERS) {
+    const profile = parseCompositeProfile('claude', await fs.readFile(path.join(f.claudeHome, 'agents', `arc-routing-${role.slice('arc_'.length)}.md`)));
+    const args = buildClaudeArgs({...winClaudeInput(role, toolAccess({network: 'loopback'})), profile, mcpConfigPath, claudeHome: home + '\\.claude',
+      sessionId: WIN_DISPATCH, toolContext: {...winClaudeContext(role, toolAccess({network: 'loopback'}), worktree), scratch: home + '\\AppData\\Local\\Temp\\arc-bridge-01234567'}});
+    const command = launcherInvocation({launcher: home + '\\AppData\\Roaming\\npm\\node_modules\\arc\\prebuilds\\win32-x64\\arc-launcher.exe',
+      jobName: 'Local\\arc-' + 'j'.repeat(80), noWindow: true, file: 'C:\\Program Files\\nodejs\\node.exe',
+      args: [home + '\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js', ...args]});
+    lengths[role] = windowsCommandLineLength(command.file, command.args);
+  }
+  t.diagnostic(JSON.stringify(lengths));
+  for (const [role, length] of Object.entries(lengths)) assert.ok(length <= WINDOWS_COMMAND_LINE_LIMIT, `${role} ${length}`);
 });

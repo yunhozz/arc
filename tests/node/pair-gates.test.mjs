@@ -181,7 +181,7 @@ test('a final Tester used by two pairs keeps the state saved by the first',()=>{
 
 const gateNow=Date.parse(minute(20));
 const planGate={kind:'plan',depth:'Planned',approvalRef:'a1',head:'a'.repeat(40),documents:[{kind:'plan',path:'plan.md',approvedSha256:SHA('a'),pendingSha256:null,status:'ok'}]};
-const writerSkip={skip:process.platform==='win32'&&'bridge writer roles are held on win32'};
+const writerSkip={skip:process.platform==='win32'&&'bridge writer roles need a sandbox check there, so on win32 the real check would run'};
 const passed={state:'passed',endReason:'verified',turn:null};
 async function gateSetup(t,options={}){
  const f=await setup(t,options);

@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import childProcess, {spawn} from 'node:child_process';
 import {createRoutingFixture, legacyDispatchCases, legacyDispatchFixture} from './role-fixtures.mjs';
 import {prepareCooperativeAssignmentFixture} from './fixtures/cooperative-assignment.mjs';
+import {platformSandboxHold} from '../../lib/runtime/role-bridge-args.mjs';
 import {BRIDGE_GATE_RESULTS, CLAUDE_SANDBOX_SETTINGS, DESKTOP_CHECKLIST_PASSED, DEFAULT_POLICY, bridgeGateReasons, reason} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {dispatchDirectory, listLeases, readLease, writeLease, createLease, writeRepositoryRecord} from '../../lib/runtime/role-dispatch-store.mjs';
 import {prepareRoleDispatch, routingStatus} from '../../lib/runtime/role-routing.mjs';
@@ -27,7 +29,7 @@ const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lo
 let counter = 0;
 const request = (role, extra = {}) => { counter += 1; return {role, requestId: `req-${counter}`, taskId: `T${counter}`, ...(role === 'arc_implementer' ? {uiSurfaces: ['none'], allowedPaths: ['src/'], planRef: omittedPlan} : role === 'arc_tester' ? {uiSurfaces: ['none'], mode: 'task'} : {}), ...extra}; };
 // policyWith defaults to a generous probe timeout so CPU load cannot cause a spurious hold; only the hang scenario overrides it.
-const prepare = (f, assignment, {policy = policyWith(), now, context} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy});
+const prepare = (f, assignment, {policy = policyWith(), now, context, hostOs = 'darwin'} = {}) => prepareRoleDispatch({context: context ?? f.context(), assignment, expectedRevision: f.revision, now, policy, hostOs});
 const cancel = (f, dispatchId) => cancelRoleDispatch({context: f.context(), dispatchId});
 const codes = result => result.reasons.map(reason => reason.code);
 const leaseCount = async f => {
@@ -378,7 +380,7 @@ test('legacy dispatch observe cancel and watch label', async t => {
 });
 
 test('default bridge policy passes G1 and GK1, holds Desktop and requires per-call escalation for G2', () => {
-  assert.deepEqual(BRIDGE_GATE_RESULTS, {G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval'});
+  assert.deepEqual(BRIDGE_GATE_RESULTS, {G1: 'pass', G2: 'escalation', G3: 'pass', G4: 'pass', G5: 'wide', G6: 'strict', G7: 'pass', G8: 'pass', GG1: 'fail', GG2: 'fail', GK1: 'pass', GK2: 'approval', GW1: 'pass', GW2: 'pass'});
   assert.equal(Object.isFrozen(BRIDGE_GATE_RESULTS), true);
   assert.deepEqual(DESKTOP_CHECKLIST_PASSED, {'claude-desktop': false, 'codex-desktop': false});
   assert.equal(DEFAULT_POLICY.gates, BRIDGE_GATE_RESULTS);
@@ -1721,6 +1723,17 @@ test('prepare-dispatch reports each invalid value', async t => {
   assert.equal(await leaseCount(f), 0);
 });
 
+test('prepare-dispatch rejects policy and windowsSandbox keys', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  const {code, json} = await runRequest(f, 'prepare-dispatch', {hostPlatform: 'claude', executionEnvironment: 'claude-cli',
+    expectedRevision: f.revision, ...request('arc_tester'), policy: {gates: {GW1: 'pass', GW2: 'pass'}}, windowsSandbox: {osRelease: '10.0.26200'}});
+  assert.equal(code, 2);
+  assert.deepEqual(codes(json), ['invalid_request']);
+  assert.deepEqual(invalidOf(json), ['policy', 'windowsSandbox'].map(key => [key, 'not_allowed', 'key not accepted by this command']));
+  assert.equal(await leaseCount(f), 0);
+});
+
 test('prepare-dispatch rejects arc_qa without writes', async t => {
   const f = await legacyDispatchFixture(t);
   const {gitCommonDir} = await resolveWorktree(f.cwd);
@@ -1880,7 +1893,7 @@ test('windows sandbox hold also reports the browser-cdp guidance', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
   const {WINDOWS_CDP_UNAVAILABLE_MESSAGE} = await import('../../lib/runtime/host-service.mjs');
-  const held = toolAccess => prepareRoleDispatch({context: f.context(), expectedRevision: f.revision, policy: policyWith(),
+  const held = toolAccess => prepareRoleDispatch({context: f.context(), expectedRevision: f.revision, policy: policyWith({gates: {GW1: 'unmeasured'}}),
     hostOs: 'win32', assignment: request('arc_tester', toolAccess === undefined ? {} : {toolAccess})});
   const plain = await held();
   assert.deepEqual(codes(plain), ['platform_sandbox_unmeasured']);
@@ -1953,7 +1966,8 @@ test('Codex profile mode holds when user config defines permissions.arc_bridge',
       for (const definition of ['permissions = { arc_bridge = { extends = ":workspace" } }', "[permissions.'arc_bridge']",
         '[permissions]\nmarker = """\n[x]\n"""\narc_bridge = {}',
         '[permissions]\nmarker = [\n["x"]\n]\narc_bridge = {}',
-        '[permissions]\nother = true\n[unrelated]\narc_bridge = {}']) {
+        '[permissions]\nother = true\n[unrelated]\narc_bridge = {}',
+        String.raw`[permissions."\x61rc_bridge"]`]) {
         await t.test(definition, async () => {
           await fs.writeFile(file, definition + '\n');
           const held = await prepare(f, assignment(), {context});
@@ -1972,6 +1986,32 @@ test('Codex profile mode holds when user config defines permissions.arc_bridge',
       const sandbox = await prepare(f, request('arc_tester'), {context});
       assert.equal(sandbox.decision, 'allow', JSON.stringify(sandbox.reasons));
     });
+  }
+});
+
+test('a config that names a dispatch profile holds', async t => {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
+  await okClis(f);
+  await fs.mkdir(path.join(f.cwd, '.codex'), {recursive: true});
+  const name = 'arc_bridge_0123456789abcdef0123456789abcdef';
+  const held = [`[permissions.${name}]`, `permissions."${name}".extends = ":workspace"`, `permissions = { ${name} = { extends = ":workspace" } }`,
+    String.raw`[permissions."\u0061rc_bridge_0123456789abcdef0123456789abcde\U00000066"]`, `["permissions".'${name}'.filesystem]`,
+    String.raw`[permissions."\x61rc_bridge_0123456789abcdef0123456789abcde\x66".filesystem]`, String.raw`["\x70ermissions".${name}]`,
+    // Four closing quotes: the string ends with a quote, so the next "#" is a key and not a comment.
+    `permissions = { x = { description = """b"""" }, "#" = {}, ${name} = {} }`, `permissions = { x = { description = '''b'''' }, '#' = {}, ${name} = {} }`];
+  const allowed = [`# [permissions.${name}]`, '[permissions.arc_bridge_other]', `[permissions.${name}0]`, `[permissions.${name.slice(0, -1)}]`, `[permissions.my_${name}]`,
+    String.raw`[permissions."\\x61rc_bridge_0123456789abcdef0123456789abcdef"]`, String.raw`[permissions.'\x61rc_bridge_0123456789abcdef0123456789abcdef']`];
+  for (const file of [path.join(f.codexHome, 'config.toml'), path.join(f.cwd, '.codex', 'config.toml')]) {
+    for (const [definitions, decision] of [[held, 'hold'], [allowed, 'allow']]) {
+      for (const definition of definitions) {
+        await fs.writeFile(file, definition + '\n');
+        const result = await prepare(f, request('arc_tester', {toolAccess: toolAccessRequest({network: 'loopback'})}));
+        if (result.decision === 'allow') await cancel(f, result.dispatchId);
+        assert.equal(result.decision, decision, `${file}: ${definition}`);
+        assert.deepEqual(codes(result), decision === 'hold' ? ['permission_scope_unverified'] : [], definition);
+      }
+    }
+    await fs.rm(file);
   }
 });
 
@@ -2013,11 +2053,10 @@ test('Codex profile missing R1 protection holds dispatch before supervisor start
 test('prepare with toolAccess writes v5 normalized', async t => {
   const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex'}});
   await okClis(f);
-  const input = {
-    hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision,
-    ...request('arc_tester', {mode: 'task', toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})}),
-  };
-  const {code, json, stderr} = await runRequest(f, 'prepare-dispatch', input);
+  const assignment = request('arc_tester', {mode: 'task', toolAccess: toolAccessRequest({network: 'loopback', envPresets: ['polling', 'ci']})});
+  const input = {hostPlatform: 'claude', executionEnvironment: 'claude-cli', expectedRevision: f.revision, ...assignment};
+  // The command cannot take a fake sandbox check, so on a Windows host it would run the real one.
+  const {code, json, stderr} = process.platform === 'win32' ? {code: 0, json: await prepareWindows(f, assignment)} : await runRequest(f, 'prepare-dispatch', input);
   assert.equal(code, 0, JSON.stringify(json) ?? stderr);
   assert.equal(json.decision, 'allow');
   assert.deepEqual(Object.keys(json.toolAccess), ['conditions']);
@@ -2469,6 +2508,7 @@ test('Codex domains prepare holds when either config defines a shell environment
     ['user table', path.join(f.codexHome, 'config.toml'), '[shell_environment_policy]\nexclude = ["SECRET_*"]\n'],
     ['project inline table', path.join(projectConfig, 'config.toml'), "shell_environment_policy = { 'exclude' = [] }\n"],
     ['project dotted key', path.join(projectConfig, 'config.toml'), 'shell_environment_policy."excl\\u0075de" = []\n'],
+    ['project hex escape', path.join(projectConfig, 'config.toml'), 'shell_environment_policy."e\\x78clude" = []\n'],
     ['user multiline string', path.join(f.codexHome, 'config.toml'), '[shell_environment_policy]\nmarker = """\n[x]\n"""\nexclude = []\n'],
     ['project multiline array', path.join(projectConfig, 'config.toml'), '[shell_environment_policy]\nmarker = [\n["x"]\n]\nexclude = []\n'],
   ]) {
@@ -3230,4 +3270,198 @@ test('task Tester, other roles and held final Tester omit the final brief', asyn
   const held = await prepare(missingMaterials, finalTester('initial', {uiSurfaces: ['terminal']}));
   assert.equal(held.decision, 'hold');
   assert.equal(Object.hasOwn(held, 'finalTesterBrief'), false);
+});
+
+// The Windows sandbox check at prepare (WC-05). The gates change only through the policy argument, never through product input.
+const windowsPolicy = policyWith({gates: {GW1: 'pass'}});
+const windowsCheckFailure = {ok: false, code: 'windows_sandbox_check_failed', message: 'Fixture hold. Failed check: write-outside (forbidden access succeeded).',
+  failed: 'write-outside', durationMs: 12, checks: {'write-outside': 'allowed'}};
+function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
+  const calls = [];
+  return {calls, windowsSandbox: {osRelease: '10.0.26200', check: async (...args) => {
+    calls.push(args);
+    if (result instanceof Error) throw result;
+    return typeof result === 'function' ? result() : result;
+  }}};
+}
+const prepareWindows = (f, assignment, {check = windowsCheck(), policy = windowsPolicy, hostOs = 'win32', context = f.context(), now, windowsSandbox = check.windowsSandbox} = {}) =>
+  prepareRoleDispatch({context, assignment, expectedRevision: f.revision, policy, hostOs, now, windowsSandbox});
+async function windowsFixture(t, options = {}) {
+  const f = await createRoutingFixture(t, {roles: {arc_tester: 'codex', arc_implementer: 'codex', arc_reviewer: 'codex', arc_planner: 'codex'}, ...options});
+  await okClis(f);
+  return f;
+}
+async function assertNothingReserved(f, before = []) {
+  assert.deepEqual(await fs.readdir(dispatchDirectory(f.claudeHome)).catch(() => []), before);
+  await assert.rejects(fs.stat(path.join(f.cwd, '.git/arc')), {code: 'ENOENT'});
+}
+
+test('prepare holds without a lease when the Windows check fails', async t => {
+  const f = await windowsFixture(t);
+  const failed = windowsCheck(windowsCheckFailure);
+  const held = await prepareWindows(f, request('arc_tester'), {check: failed});
+  assert.equal(held.decision, 'hold');
+  assert.equal(held.routeStatus, 'held');
+  assert.equal(held.dispatchId, null);
+  assert.deepEqual(held.reasons, [{code: windowsCheckFailure.code, releaseCondition: windowsCheckFailure.message}]);
+  assert.equal(failed.calls.length, 1);
+  await assertNothingReserved(f);
+
+  const passed = windowsCheck();
+  const allowed = await prepareWindows(f, request('arc_tester'), {check: passed});
+  assert.equal(allowed.decision, 'allow', JSON.stringify(allowed.reasons));
+  assert.equal(passed.calls.length, 1);
+  assert.equal((await readLease(f.claudeHome, allowed.dispatchId)).state, 'reserved');
+});
+
+test('prepare holds when the Windows check throws or returns no verdict', async t => {
+  const f = await windowsFixture(t);
+  for (const result of [Error('broken check'), () => undefined, () => ({})]) {
+    const check = windowsCheck(result), held = await prepareWindows(f, request('arc_tester'), {check});
+    assert.equal(held.decision, 'hold');
+    assert.deepEqual(held.reasons, [{code: 'windows_sandbox_check_failed',
+      releaseCondition: reason('windows_sandbox_check_failed').releaseCondition + ' Failed check: control (control failed).'}]);
+    assert.equal(check.calls.length, 1);
+    await assertNothingReserved(f);
+  }
+});
+
+test('prepare runs the Windows check before any record while the routing lock is held', async t => {
+  const f = await windowsFixture(t);
+  let seen;
+  const check = windowsCheck(async () => {
+    seen = {store: await fs.readdir(dispatchDirectory(f.claudeHome)).catch(() => []),
+      locked: await fs.stat(path.join(f.claudeHome, 'arc-role-platform-routing.lock')).then(() => true, () => false)};
+    return windowsCheckFailure;
+  });
+  assert.equal((await prepareWindows(f, request('arc_tester'), {check})).decision, 'hold');
+  assert.deepEqual(seen, {store: [], locked: true});
+});
+
+test('prepare skips the Windows check when another reason holds', async t => {
+  await t.test('no authentication', async t => {
+    const f = await windowsFixture(t), check = windowsCheck();
+    await f.cli('codex', {auth: 'unauthorized', version: 'codex-cli 0.167.0'});
+    assert.deepEqual(codes(await prepareWindows(f, request('arc_tester'), {check})), ['Unauthorized']);
+    assert.equal(check.calls.length, 0);
+  });
+  await t.test('capacity', async t => {
+    const f = await windowsFixture(t, {limits: {total: 100, concurrent: 1}}), check = windowsCheck();
+    await capacityLease(f, 'running', {state: 'running', updatedAt: capacityTime(1)});
+    assert.deepEqual(codes(await prepareWindows(f, request('arc_tester'), {check, now: capacityNow})), ['capacity_exhausted']);
+    assert.equal(check.calls.length, 0);
+  });
+  await t.test('cooperative assignment', async t => {
+    const repo = await planFixture(t, {roles: {arc_implementer: 'codex'}}), check = windowsCheck();
+    await repo.commit(planBytes);
+    const held = await prepareWindows(repo.f, request('arc_implementer', {planRef: planRef()}), {check});
+    assert.deepEqual(codes(held), ['cooperative_assignment_missing']);
+    assert.equal(check.calls.length, 0);
+  });
+  await t.test('unmeasured tool access', async t => {
+    const f = await windowsFixture(t), check = windowsCheck();
+    const held = await prepareWindows(f, request('arc_tester', {toolAccess: toolAccessRequest({network: 'domains', domains: ['example.com']})}), {check});
+    assert.deepEqual(codes(held), ['permission_scope_unverified']);
+    assert.equal(check.calls.length, 0);
+    await assertNothingReserved(f);
+  });
+});
+
+test('prepare holds a closed gate or an old Windows build without the check', async t => {
+  const f = await windowsFixture(t), check = windowsCheck();
+  for (const role of ['arc_tester', 'arc_implementer', 'arc_reviewer']) {
+    assert.deepEqual(codes(await prepareWindows(f, request(role), {check, policy: policyWith({gates: {GW1: 'unmeasured'}})})), ['platform_sandbox_unmeasured'], role);
+  }
+  const old = await prepareWindows(f, request('arc_tester'), {windowsSandbox: {...check.windowsSandbox, osRelease: '10.0.19045'}});
+  assert.deepEqual(old.reasons, [reason('windows_sandbox_unsupported')]);
+  assert.equal(check.calls.length, 0);
+  await assertNothingReserved(f);
+});
+
+test('the default gates open Windows Codex roles and Claude writers', async t => {
+  const f = await windowsFixture(t);
+  const g = await createRoutingFixture(t, {roles: {arc_implementer: 'claude', arc_tester: 'claude'}, hostPlatform: 'codex'});
+  await okClis(g);
+  // G2 is the approval gate of a Codex host. The Windows gates keep their default values.
+  for (const [fixture, policy, roles, closed] of [
+    [f, policyWith(), ['arc_tester', 'arc_implementer', 'arc_reviewer', 'arc_planner'], {GW1: 'unmeasured'}],
+    [g, policyWith({gates: {G2: 'pass'}}), ['arc_tester', 'arc_implementer'], {G2: 'pass', GW2: 'unmeasured'}],
+  ]) for (const role of roles) {
+    const label = `${fixture.hostPlatform} host ${role}`, check = windowsCheck();
+    const held = await prepareWindows(fixture, request(role), {check, policy: policyWith({gates: closed})});
+    assert.deepEqual(codes(held), ['platform_sandbox_unmeasured'], label);
+    const old = await prepareWindows(fixture, request(role), {policy, windowsSandbox: {...check.windowsSandbox, osRelease: '10.0.19045'}});
+    assert.deepEqual(old.reasons, [reason('windows_sandbox_unsupported')], label);
+    assert.equal(check.calls.length, 0, label);
+    const allowed = await prepareWindows(fixture, request(role), {check, policy});
+    assert.equal(allowed.decision, 'allow', `${label} ${JSON.stringify(allowed.reasons)}`);
+    assert.equal(check.calls.length, 1, label);
+  }
+});
+
+test('Grok and Gemini writers stay held on Windows with both gates open', () => {
+  for (const platform of ['grok', 'gemini']) for (const role of ['arc_implementer', 'arc_tester']) {
+    const held = platformSandboxHold({platform, role, hostOs: 'win32', osRelease: '10.0.26200'});
+    assert.equal(held?.reasonCode, 'platform_sandbox_unmeasured', `${platform} ${role}`);
+  }
+});
+
+test('prepare passes the effective grants to the check', async t => {
+  const f = await windowsFixture(t);
+  const inputOf = async (role, extra) => {
+    const check = windowsCheck(), result = await prepareWindows(f, request(role, extra), {check});
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+    assert.equal(check.calls.length, 1, role);
+    return check.calls[0][0];
+  };
+  const tester = await inputOf('arc_tester');
+  assert.equal(tester.request.kind, 'workspace-loopback');
+  assert.equal((await inputOf('arc_tester', {toolAccess: toolAccessRequest()})).request.kind, 'workspace');
+  assert.equal((await inputOf('arc_reviewer')).request.kind, 'read-only');
+
+  const target = await resolveWorktree(f.cwd);
+  assert.equal(tester.target.realpath, target.realpath);
+  assert.equal(tester.target.gitDir, target.gitDir);
+  assert.equal(tester.target.gitCommonDir, target.gitCommonDir);
+  assert.equal(tester.cli.platform, 'codex');
+  assert.equal(tester.cliVersion, '0.167.0');
+  assert.equal(tester.context.cwd, f.cwd);
+  assert.equal(tester.context.env, f.env);
+  for (const dir of [f.codexHome, f.claudeHome, path.join(f.userHome, '.gemini'), path.join(f.userHome, '.grok'),
+    path.dirname(fileURLToPath(new URL('../../lib/runtime/role-routing.mjs', import.meta.url)))]) assert.ok(tester.protectedDirs.includes(dir), dir);
+  assert.ok(tester.protectedDirs.every(dir => path.isAbsolute(dir)));
+});
+
+test('prepare never calls the Windows check outside Windows Codex sandbox roles', async t => {
+  const f = await windowsFixture(t), check = windowsCheck(windowsCheckFailure);
+  for (const hostOs of ['darwin', 'linux']) for (const role of ['arc_tester', 'arc_reviewer']) {
+    const result = await prepareWindows(f, request(role), {check, hostOs});
+    assert.equal(result.decision, 'allow', JSON.stringify(result.reasons));
+  }
+  const g = await createRoutingFixture(t, {roles: {arc_scouter: 'claude'}, hostPlatform: 'codex'});
+  await okClis(g);
+  const reader = await prepareWindows(g, request('arc_scouter'), {check, policy: policyWith({gates: {GW1: 'pass', G2: 'pass'}})});
+  assert.equal(reader.decision, 'allow', JSON.stringify(reader.reasons));
+  assert.equal(check.calls.length, 0);
+});
+
+test('prepare holds a Windows Codex role whose worktree cannot be found', async t => {
+  const f = await windowsFixture(t), check = windowsCheck();
+  const held = await prepareWindows(f, request('arc_reviewer'), {check, context: f.context({cwd: f.base})});
+  assert.equal(held.decision, 'hold');
+  assert.deepEqual(held.reasons, [reason('permission_scope_unverified')]);
+  assert.equal(check.calls.length, 0);
+  await assertNothingReserved(f);
+});
+
+test('windowsSandboxFailure holds when the needed sandbox cannot be named', async () => {
+  const {windowsSandboxFailure} = await import('../../lib/runtime/role-routing.mjs');
+  const check = windowsCheck(), base = {hostOs: 'win32', target: {}, context: {}, homes: {}, cli: {}, cliVersion: null, check: check.windowsSandbox.check};
+  // A writer without grants, and a network the profile does not cover.
+  for (const grants of [null, {network: 'domains'}]) {
+    const failure = await windowsSandboxFailure({...base, platform: 'codex', role: 'arc_tester', grants});
+    assert.deepEqual([failure.code, failure.message], ['permission_scope_unverified', reason('permission_scope_unverified').releaseCondition]);
+  }
+  assert.equal(check.calls.length, 0);
+  assert.equal(await windowsSandboxFailure({...base, platform: 'gemini', role: 'arc_reviewer', grants: null}), null);
 });

@@ -61,6 +61,16 @@ test('ARC masks token-shaped identifiers before clipping the text to 200 code po
   assert.equal(event.text,fullText.slice('arc '.length));
 });
 
+test('bridge shell calls are shown as commands', () => {
+  const name = 'mcp__bridge_shell__run';
+  assert.deepEqual(tool(name,{command:'npm.cmd test',shell:'cmd'}),[{kind:'command',text:'npm.cmd test'}]);
+  assert.deepEqual(tool(name,{argv:['node','--test','a.mjs']}),[{kind:'command',text:'node --test a.mjs'}]);
+  for (const input of [null,{},{command:7},{command:''},{command:['npm.cmd','test']},{argv:'node a.mjs'},{argv:{0:'node'}},
+    {argv:['node',7]},{argv:[null]},{argv:[]}]) {
+    assert.deepEqual(tool(name,input),[{kind:'tool',tool:name}],JSON.stringify(input));
+  }
+});
+
 test('Skill call with args is a skill tool event', () => {
  assert.deepEqual(normalizeClaudeLine({type:'assistant',timestamp:'raw',message:{content:[
   {type:'tool_use',id:'s1',name:'Skill',input:{skill:'arc',args:'x'}},

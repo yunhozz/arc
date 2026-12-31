@@ -204,8 +204,12 @@ test('buildToolContext is deterministic for the same inputs and null for read ro
   assert.equal(context.parent, null);
   assert.equal(context.hostDir, null);
   assert.deepEqual(context.secretEnvNames, []);
-  // The Claude scratch parent <root>/claude-<uid> is a POSIX location; no Windows parent is defined, so only POSIX asserts it.
-  if (process.platform !== 'win32') {
+  // Windows has no scratch parent: the Claude scratch sits directly under the verified Temp.
+  if (process.platform === 'win32') {
+    const claude = buildToolContext({...input, platform: 'claude'});
+    assert.equal(claude.parent, null);
+    assert.equal(claude.scratch, context.scratch);
+  } else {
     const claude = buildToolContext({...input, platform: 'claude', toolAccess: {
       network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci'],
     }});

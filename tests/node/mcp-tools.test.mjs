@@ -119,6 +119,13 @@ test('schemas drop dash properties and require the fields in the tool contract',
   }
 });
 
+test('no tool input can open a Windows sandbox gate', () => {
+  for (const tool of TOOLS) {
+    const text = JSON.stringify([toolInputSchema(tool), tool]);
+    for (const name of ['windowsSandbox', 'GW1', 'GW2']) assert.equal(text.includes(name), false, `${tool.name} ${name}`);
+  }
+});
+
 test('status summarizes a large runtime result by default and with explicit summary', async t => {
   const history = 'x'.repeat(1_200_000);
   const target = {realpath: '/workspace'};
