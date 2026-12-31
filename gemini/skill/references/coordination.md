@@ -122,6 +122,8 @@ Read when: `Mixed routing` is active. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-dispatch-common.md#coordination-shared-dispatch-rules](coordination-dispatch-common.md#coordination-shared-dispatch-rules). It applies here exactly as if written in place.
 
+### Dispatch history and host limits
+
 Gemini host capability remains off until live verification. Installed payload alone verifies no native invocation, bridge, authentication or concurrency behavior. Hold unavailable routes; DO NOT invent native tool calls. Dispatch history created before an anchor move stays in the old anchor home.
 
 ### Other platforms

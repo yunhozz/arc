@@ -73,6 +73,7 @@ Each turn has exactly one message. `seq` starts at 1 and grows by 1 across the w
 {"kind": "verdict", "seq": 4, "body": {"result": "pass", "checks": [], "criteria": [{"id": "C1", "verdict": "proven", "evidence": "src/example.mts:12"}], "findings": [{"id": "N1", "severity": "low", "location": "src/example.mts:20", "summary": "The comment is outdated", "expected": "It describes the new check", "actual": "It describes the old check"}], "resolvedFindingIds": ["X1"]}}
 ```
 
+<a id="pair-messages-token"></a>
 ### With a token
 
 A native role receives one token in its brief and uses the tools `pair_send` and `pair_wait` of server `arc-pair`. If the host lists them without a loaded schema, load them with its tool search first.

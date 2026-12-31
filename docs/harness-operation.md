@@ -221,6 +221,7 @@ In the TUI force-finish flow, confirm cancellation to let the TUI cancel live br
 | Where the server runs | Outside the host CLI sandbox with your user account permissions. Turning on ARC MCP authorizes this execution mode. |
 | Who calls | Only the Orchestrator. It calls tools on the local ARC MCP server, which calls the core API directly. |
 | Several workflows | Use `arc_status_batch` to read them at once. |
+| Several decided calls | `arc_batch` runs up to 10 of them in order and stops at the first one that is not allowed. It adds no permission. If you blocked single ARC tools in your client, block `arc_batch` too, because it can run them. |
 | CLI use | Only for an `observe` wait without an `event` or a `pair-status` wait when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. A rejected call also reports the limit in `limitMs`. |
 | Other argv commands | Return `cli_command_not_supported` with exit code 2. |
 | MCP Off or unreachable | The workflow stops. Use the `arc` TUI to recover. |

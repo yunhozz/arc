@@ -221,6 +221,7 @@ TUI의 강제 종료 흐름에서는 사용자 확인을 받은 뒤 실행 중�
 | 서버 실행 위치 | 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. |
 | 호출 주체 | Orchestrator만 호출합니다. Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. |
 | 여러 워크플로 | `arc_status_batch`로 상태를 조회합니다. |
+| 이미 정한 호출 여러 개 | `arc_batch`가 최대 10개를 순서대로 실행하고, 허용되지 않은 첫 단계에서 멈춥니다. 새 권한을 주지는 않습니다. client에서 개별 ARC 도구를 막아 두었다면 `arc_batch`도 함께 막으세요. 막아 둔 도구를 이 도구로 실행할 수 있기 때문입니다. |
 | CLI 사용 | `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는, `event` 없는 `observe` 대기와 `pair-status` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. |
 | 그 밖의 argv 명령 | `cli_command_not_supported`와 종료 코드 2를 반환합니다. |
 | MCP Off 또는 연결 불가 | 워크플로가 중단됩니다. `arc` TUI에서 복구하세요. |

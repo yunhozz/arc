@@ -122,6 +122,8 @@ Read when: `Mixed routing` is active. Otherwise skip to the next heading.
 
 Shared text for this section: [coordination-dispatch-common.md#coordination-shared-dispatch-rules](coordination-dispatch-common.md#coordination-shared-dispatch-rules). It applies here exactly as if written in place.
 
+### Dispatch history and host limits
+
 Grok host readiness was verified with Grok 1.0.89. The live measurement covered per-call runtime approvals, sandbox write denials, supervisor survival and native spawn. Target-home denial was measured with the equivalent Seatbelt rule in a user shell. Live bridge-child execution and profile model application remain unverified. Hold unavailable routes. Dispatch history created before an anchor move stays in the old anchor home. This is a measurement, not support: ARC does not run in a Grok session in this release.
 
 ### Other platforms

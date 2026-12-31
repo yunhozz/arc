@@ -1707,7 +1707,7 @@ await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,git
 
 **Interfaces:** 새 anchor `pair-messages-token`, `coordination-arc-batch`.
 
-- [ ] **Step 1: 실패하는 테스트.** `pair-reference.test.mjs`:
+- [x] **Step 1: 실패하는 테스트.** `pair-reference.test.mjs`:
 
 ```js
 test('the shipped references give a bridge member its rules without the token steps', async t => {
@@ -1753,8 +1753,8 @@ test('a conditional section holds only its condition and links', () => {
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: anchor가 없어 첫 테스트가 `null`로, 두 번째는 표의 행이 없어, 세 번째는 `coordination.md`의 `### Shared dispatch rules`에 남은 글 때문에 실패한다.
-- [ ] **Step 3: `coordination-common.md`.**
+- [x] **Step 2: 실패 확인.** 기대: anchor가 없어 첫 테스트가 `null`로, 두 번째는 표의 행이 없어, 세 번째는 `coordination.md`의 `### Shared dispatch rules`에 남은 글 때문에 실패한다.
+- [x] **Step 3: `coordination-common.md`.**
   - `**Batch calls:**` 항목을 spec 5.3의 후 문장으로 바꾼다.
 
 ```text
@@ -1800,13 +1800,13 @@ Pass `platform`, `cwd`, `workflow` and 1 to 10 `steps`. A step is `{tool, input}
 Prepare and start a bridge Implementer or Tester in two batches, because its brief states the tool access that the preparation returned.
 ```
 
-- [ ] **Step 4: `coordination-dispatch-common.md`.** `Record `started` right after the spawn returns ...` 문장을 spec 5.3의 후 문장으로 바꾼다.
+- [x] **Step 4: `coordination-dispatch-common.md`.** `Record `started` right after the spawn returns ...` 문장을 spec 5.3의 후 문장으로 바꾼다.
 
 ```text
 Record `started` right after the spawn returns the agent ID and the terminal event right after the child returns. Exception: for a single native Scouter, Architect or Planner assignment outside a pair, you MAY record `started` after the child returns, in one `arc_batch` with `completed`. While `started` is deferred, prepare, start or resume no other dispatch. When the child ends without a usable result, record `started` and then `failed` as separate calls.
 ```
 
-- [ ] **Step 5: 짝 문서.**
+- [x] **Step 5: 짝 문서.**
   - `pair-collaboration-common.md`: `### With a token` 바로 앞 줄에 `<a id="pair-messages-token"></a>`를 둔다.
   - `pair-procedure-common.md`, Tester의 시작:
 
@@ -1843,7 +1843,7 @@ As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepar
 
   - platform `coordination.md` 4개: `### Shared dispatch rules` 절의 link 줄 뒤에 있는 글 한 문단 바로 앞에 빈 줄로 나눈 제목 `### Dispatch history and host limits`를 둔다. 이 제목에는 조건 줄을 붙이지 않는다. 문단의 글, 다른 제목, 조건, link, 순서는 바꾸지 않는다.
 
-- [ ] **Step 6: 운영 문서.** `docs/harness-operation.md`의 "Several workflows" 행 뒤에 더한다.
+- [x] **Step 6: 운영 문서.** `docs/harness-operation.md`의 "Several workflows" 행 뒤에 더한다.
 
 ```text
 | Several decided calls | `arc_batch` runs up to 10 of them in order and stops at the first one that is not allowed. It adds no permission. If you blocked single ARC tools in your client, block `arc_batch` too, because it can run them. |
@@ -1855,8 +1855,8 @@ As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepar
 | 이미 정한 호출 여러 개 | `arc_batch`가 최대 10개를 순서대로 실행하고, 허용되지 않은 첫 단계에서 멈춥니다. 새 권한을 주지는 않습니다. client에서 개별 ARC 도구를 막아 두었다면 `arc_batch`도 함께 막으세요. 막아 둔 도구를 이 도구로 실행할 수 있기 때문입니다. |
 ```
 
-- [ ] **Step 7: GEN의 3과 4, 통과 확인.**
-- [ ] **Step 8: 수락과 commit.** `docs(arc): 묶음 호출과 짝 준비의 새 규칙 반영`
+- [x] **Step 7: GEN의 3과 4, 통과 확인.**
+- [x] **Step 8: 수락과 commit.** `docs(arc): 묶음 호출과 짝 준비의 새 규칙 반영`
 
 **완료 기준**
 - P3-T9-C1: spec 5.3의 문장이 정한 파일에 그대로 있다.
@@ -1877,6 +1877,8 @@ As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepar
 **고정된 것:** 규칙 pin은 `Batch calls`, `right after the spawn`, `Typical cases`, `Mutations are`, `Required references`, `on-demand`, `start_member`, `pair_wait`로 검색해 0개였다. golden과 rendering baseline은 문서 내용으로 바뀐다.
 
 **멈출 조건:** PINS가 실패하면 pin을 고치지 않고 pin ID와 문장을 알린다. plan 1 뒤의 문서에서 인용한 문장을 찾지 못해도 멈춘다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-de6b6aac25a2`이 수정 없이 첫 검증에서 통과했다. K1 142개, K2 180개, K4 34개 통과, K3과 K5 종료 코드 0. 붙이는 글은 Implementer 18,819바이트, Tester와 Reviewer 9,000바이트다. rendering baseline은 차이가 없어 바꾸지 않았다.
 
 ---
 

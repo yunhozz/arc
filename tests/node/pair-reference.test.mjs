@@ -5,6 +5,19 @@ import path from 'node:path';
 import {loadPairReferences, referenceSection} from '../../lib/runtime/pair-reference.mjs';
 import {PAIR_REFERENCE_TEXT, pairHome, writePairReferences} from './pair-fixtures.mjs';
 
+test('the shipped references give a bridge member its rules without the token steps', async t => {
+  const hostHome = await pairHome(t);
+  await fs.cp(new URL('../../shared/skill/references/', import.meta.url), path.join(hostHome, 'skills/arc/references'), {recursive: true});
+  for (const role of ['arc_implementer', 'arc_tester', 'arc_reviewer']) {
+    const text = await loadPairReferences({hostHome, role});
+    assert.ok(text, role);
+    for (const part of ['## Pair roles', '## Pair messages', '### Without a token']) assert.ok(text.includes(part), part);
+    for (const part of ['### With a token', '`pair_wait` status', '## Orchestrator procedure']) assert.ok(!text.includes(part), part);
+    assert.equal(text.includes('test-driven-development.md'), role === 'arc_implementer');
+    assert.ok(Buffer.byteLength(text) < 98304, 'at least half of the brief stays free');
+  }
+});
+
 test('a section ends at the next heading of its level and ignores fenced text', () => {
   assert.equal(referenceSection(PAIR_REFERENCE_TEXT, 'pair-roles'), '## Pair roles\n\nROLE RULES');
   const messages = referenceSection(PAIR_REFERENCE_TEXT, 'pair-messages');

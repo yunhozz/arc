@@ -4,6 +4,16 @@ import fs from 'node:fs';
 import { validateCooperativeCommand } from '../../lib/runtime/cooperative-schema.mjs';
 import { sharedText } from './fixtures/effective-doc.mjs';
 
+test('the batch documentation names every allowed tool and stop', async () => {
+  const {BATCH_TOOL, BATCH_TOOLS} = await import('../../lib/mcp/tools.mjs');
+  const text = fs.readFileSync(new URL('../../shared/skill/references/coordination-common.md', import.meta.url), 'utf8');
+  assert.ok(text.includes(`| \`${BATCH_TOOL.name}\` | None: MCP only |`));
+  const section = text.split('<a id="coordination-arc-batch"></a>')[1]?.split(/^<a id=/m)[0] ?? '';
+  for (const name of [...BATCH_TOOLS, '$revision', '$dispatchId:<n>', 'step_not_allowed', 'server_error', 'time_limit', 'brief_input_required', 'uncertain']) {
+    assert.ok(section.includes(name), name);
+  }
+});
+
 test('cooperative CLI examples cover the task lifecycle and pass input validation', () => {
   const markdown = ['cooperative-cli.md', 'cooperative-cli-revision.md'].map(file => {
     const guide = new URL(`../../shared/skill/references/${file}`, import.meta.url);

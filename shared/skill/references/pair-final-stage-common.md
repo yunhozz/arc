@@ -79,7 +79,7 @@ The conditions in [Opening a pair](pair-procedure-common.md#opening-a-pair) appl
 
 | Member | Order |
 | --- | --- |
-| Final Tester, native, `on-demand` | As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Send `prepare-dispatch` only after `start_member`, with `taskId: "final"`, `mode: "final"` and `finalScope: "recheck"`. |
+| Final Tester, native, `on-demand` | As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepare` with `taskId: "final"`, `mode: "final"`, `finalScope: "recheck"`, `allowedPaths: []` and `uiSurfaces: ["none"]`. If it needs UI skills or tool access, leave `prepare` out and send `prepare-dispatch` with its own values only after `start_member`. |
 | Native, `resume` | Wait for the attention code `wake_member` → `pair-control` `attach` with `role` → wake the same agent with the returned token and a complete pair brief. The token from `pair-open` is not enough. This first `attach` is not counted. Send no `observe` event for this member: its dispatch is already `completed`. |
 | Bridge, `resume` | Put `dispatchId` and `brief` in `pair-open`. The relay resumes the role at its turn. |
 

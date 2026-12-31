@@ -13,6 +13,17 @@ const splitFiles = new Set(parts.map(part => part.file));
 const anchorsOf = text => [...text.matchAll(/<a\s+id="([^"]+)"\s*>/g)].map(([, id]) => id);
 const slugsOf = text => [...text.matchAll(/^#{1,6} (.+)$/gm)].map(([, heading]) => heading.toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu, '').replaceAll(' ', '-'));
 
+test('a conditional section holds only its condition and links', () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) for (const name of list(`${platform}/skill/references/`)) {
+    let conditional = false;
+    for (const line of read(`${platform}/skill/references/${name}`).split('\n')) {
+      if (/^#{1,6} /.test(line)) conditional = false;
+      else if (line.endsWith('Otherwise skip to the next heading.')) conditional = true;
+      else if (conditional) assert.match(line, /^$|^<a id=|^Shared text for this section: /, `${platform}/${name}`);
+    }
+  }
+});
+
 test('each split file states its condition right after its title', () => {
   for (const {file, readWhen} of parts) {
     const lines = read(shared + file).split('\n').filter(line => line.trim() && !line.startsWith('<a id='));

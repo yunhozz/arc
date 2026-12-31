@@ -71,7 +71,7 @@ First required drafts follow [formal drafting boundary](planning.md#formal-draft
 - At plan completion or before another plan in a long session, record canonical handoff and recommend a new session. If the user continues in the same session instead, apply the SKILL.md Task boundary gate to the next request.
 - Before handoff briefly state role/objective/output; after return combine findings/next stage. NEVER expose hidden reasoning/raw prompts.
 - Domain guides: give each native role the absolute path of every guide chosen under [domain guides](domains/common.md) that its work needs; append the full guide text to a bridge brief, because some bridge sandboxes cannot read installed references.
-- Required references: a bridge role may be unable to read installed ARC references, and a Claude bridge gets no read access outside the worktree. Append to its brief the full text of every installed ARC reference, or cited section, that the role must read, each under its absolute source path. Include the references that this text requires for the assigned work. State in the brief that the appended text counts as reading the file, so the role does not open the path or stop because it cannot. Typical cases are `references/superpowers/test-driven-development.md` for an Implementer, and [Pair roles](pair-collaboration-common.md#pair-roles) and [Pair messages](pair-collaboration-common.md#pair-messages) for a pair member. A native role still gets the path. This widens no read access. Keep the whole brief, including the turn that a pair relay adds, within 256 KiB.
+- Required references: a bridge role may be unable to read installed ARC references, and a Claude bridge gets no read access outside the worktree. Append to its brief the full text of every installed ARC reference, or cited section, that the role must read, each under its absolute source path. Include the references that this text requires for the assigned work. State in the brief that the appended text counts as reading the file, so the role does not open the path or stop because it cannot. Typical cases are `references/superpowers/test-driven-development.md` for an Implementer, and [Pair roles](pair-collaboration-common.md#pair-roles) and [Pair messages](pair-collaboration-common.md#pair-messages) for a pair member. For a bridge member of a pair, ARC appends the TDD text of the Implementer, Pair roles and Pair messages to the member's first turn, so do not copy them into its brief. A native role still gets the path. This widens no read access. Keep the whole brief, including the turn that a pair relay adds, within 256 KiB.
 
 Use this fixed brief order:
 
@@ -120,7 +120,7 @@ Before sending the brief, Orchestrator also checks that:
 
 **Context cost (Orchestrator):** Every model call rereads the whole conversation, so fewer calls and smaller inputs both save tokens.
 
-- **Batch calls:** Send independent or already determined read-only calls together in one response or one command. Keep separate any call that depends on an earlier result, and NEVER batch across a gate, an approval or a mutation whose result decides the next step.
+- **Batch calls:** Send independent or already determined read-only calls together in one response or one command. Read the evidence for one acceptance (`git status`, `git diff`, compact `arc_status`, `arc_pair_status`) in one response. Keep separate any call that depends on an earlier result, and NEVER batch across a gate, an approval or a mutation whose result decides the next step. The only exception is `arc_batch`: it runs ARC calls that you have already decided, in order, and stops at the first one that is not allowed. It carries only the record revision and a dispatch ID. NEVER put a step in it whose other content depends on a result that you have not read. After a role completes, send its `observe` `completed` and the handoff record in one `arc_batch`, and the Git check in the same response.
 - **Draft revisions:** After a complete first spec or plan draft, revise the saved document yourself; design and brainstorming corrections stay with the Architect under [planning](planning.md#planner-drafting-preparation-and-consolidated-feedback). When the drafting role must supply content, request only the added or replaced sections in full, each with its heading, not the whole document again.
 
 <a id="coordination-context-discipline-and-handoffs-2"></a>
@@ -155,7 +155,7 @@ Choose the path before each ARC runtime call using the rules below.
 1. Use MCP on server `arc` for every ARC runtime command except an `observe` wait without an event when `waitMs` exceeds the platform's `observeWaitLimitMs`. Use the CLI for that wait. Read the limit from `arc_system_status` or from `limitMs` in the rejection result. The same exception covers a `pair-status` wait: use the CLI when its `waitMs` exceeds that limit. An `arc_observe` or `arc_pair_status` call whose integer `input.waitMs` is above the limit returns `mcp_long_wait_unsupported` with `limitMs`. To read several workflows at once, call `arc_status_batch`. For routine status checks, such as reading `changeFingerprints`, `revision`, the target head, open findings or in-progress intents, pass `view: "compact"` to `arc_status` or `arc_status_batch`. Use `"summary"` when you need the task, check, acceptance or commit lists and `"full"` for complete records. If a `compact` hold does not identify its cause, read again with `"summary"`. Read `"full"` only when `"summary"` still does not identify the cause or `omitted` lists a value you need, such as `versionChange` or `pendingRevisions`. The CLI returns `cli_command_not_supported` for every other command and for `observe` with an event.
 2. If the current host does not expose the ARC tools because registration is absent, MCP is off, or the host is unsupported (such as Grok), explain that this host cannot run the ARC workflow and stop. If MCP is off, ask the user to turn it on in `arc`. A tool that the host lists by name without a loaded schema (a deferred tool) is exposed: load it with the host's tool search, then call it. Conclude that the tools are not exposed only when the host's tool list and tool search show no ARC tool or the schema cannot be loaded.
 3. If the connection is refused, the server is down, or the tool returns `isError: true`, DO NOT rerun the command through the CLI. For `runtime_version_mismatch` or `server_disabled`, ask the user to turn MCP off and back on in `arc` or upgrade ARC. The MCP server errors are `platform_not_configured`, `runtime_unavailable`, `runtime_version_mismatch`, `runtime_output_invalid`, `runtime_threw`, and `server_disabled`. A result with `exitCode` and `result` is a runtime decision. If a timeout or disconnect makes execution uncertain:
-   - For mutations, DO NOT resend the command. Check state with `arc_status` or `arc_routing_status`. If that check fails, follow Stop-and-inspect. Mutations are `init`, `record`, `reconcile`, `prepare`, `result`, `prepare-dispatch`, `run-dispatch`, `observe` with an event, `resume`, `cancel`, `cleanup-dispatches`, `start-host-service`, `pair-open`, `pair-control`, and both `handoff-record` subcommands. For `pair-open` and `pair-control`, check state with `arc_pair_status`.
+   - For mutations, DO NOT resend the command. Check state with `arc_status` or `arc_routing_status`. If that check fails, follow Stop-and-inspect. Mutations are `init`, `record`, `reconcile`, `prepare`, `result`, `prepare-dispatch`, `run-dispatch`, `observe` with an event, `resume`, `cancel`, `cleanup-dispatches`, `start-host-service`, `pair-open`, `pair-control`, `batch`, and both `handoff-record` subcommands. For `pair-open` and `pair-control`, check state with `arc_pair_status`. After an uncertain `batch`, also check `arc_routing_status` and `arc_pair_status` as its steps require, then send only the remaining steps.
    - For read-only commands, retry once through MCP. These are `status`, `status-batch`, `routing-status`, `ui-skills`, `pair-status`, and `observe` without an event.
 
 Use `arc_handoff_record_write` and `arc_handoff_record_save_revision` for handoff records. A result with `fallback: "inline"` invokes the existing [inline procedure](git-recovery-common.md#handoff-record-write-denial). Follow Stop-and-inspect if `save-revision` fails.
@@ -168,6 +168,7 @@ On MCP, pass the host `platform` and the absolute `cwd` with each call. For a CL
 | `arc_record` | None: MCP only |
 | `arc_status` | None: MCP only |
 | `arc_status_batch` | None: MCP only |
+| `arc_batch` | None: MCP only |
 | `arc_reconcile` | None: MCP only |
 | `arc_prepare` | None: MCP only |
 | `arc_result` | None: MCP only |
@@ -191,6 +192,28 @@ On MCP, pass the host `platform` and the absolute `cwd` with each call. For a CL
 | `arc_configure_apply` | None: MCP only |
 
 The server runs outside the host CLI sandbox with the user's account permissions. MCP calls do not go through the host sandbox approval procedure. Enabling ARC MCP authorizes this execution mode. The same ARC role and operation approvals apply to both paths.
+
+<a id="coordination-arc-batch"></a>
+### Running decided calls with `arc_batch`
+
+Pass `platform`, `cwd`, `workflow` and 1 to 10 `steps`. A step is `{tool, input}` with the full tool name and the input of that tool, plus `slug` for `arc_handoff_record_write` and an optional `view` for the record tools. Allowed tools: `arc_handoff_record_write`, `arc_init`, `arc_record`, `arc_prepare`, `arc_result`, `arc_reconcile`, `arc_prepare_dispatch`, `arc_run_dispatch`, `arc_resume`, `arc_observe` with `started` or `completed`, and one `arc_pair_open`.
+
+- `"$revision"` as `expectedRevision` of a record tool is the revision that the previous record step returned. It is NEVER the routing revision of `arc_prepare_dispatch`.
+- `"$dispatchId:<n>"` is the dispatch that step `n` prepared, counted from 0. Use it as `dispatchId` of `arc_run_dispatch`, `arc_resume`, `arc_observe` or a member of `arc_pair_open`, or as `result.data.agentId` of `arc_result`.
+- The batch stops at the first step that is not allowed and undoes nothing. `stopped.reason` is `step_not_allowed`, `server_error`, `time_limit` or `brief_input_required`. The last one means that a preparation returned tool access or UI details that belong into the brief: write the brief, then send the remaining steps.
+- When `stopped.uncertain` is `true` or no response arrived, DO NOT send the batch again. Check `arc_status`, `arc_routing_status` or `arc_pair_status`, then send only the remaining steps. NEVER repeat `arc_resume` without that check.
+- `accept` is allowed only as the first step, followed at most by the `commit` prepare. Send it only after the checks, your review of the diff, the progress record and staging are done.
+
+| When | Steps |
+| --- | --- |
+| Preparing an assignment | `arc_record` (task) → `arc_prepare` (`assign-agent`) → `arc_prepare_dispatch` |
+| Starting a bridge role | `arc_run_dispatch` → `arc_result` (assignment) → `arc_handoff_record_write` |
+| Opening a pair | `arc_pair_open` → `arc_result` (assignment of a bridge Implementer) → `arc_handoff_record_write` |
+| A read-only bridge role | `arc_prepare_dispatch` → `arc_run_dispatch` |
+| Acceptance | `arc_prepare` (`accept`) → `arc_prepare` (`commit`) |
+| After the commit | `arc_reconcile` → `arc_record` or `arc_prepare` of the next task → `arc_handoff_record_write` |
+
+Prepare and start a bridge Implementer or Tester in two batches, because its brief states the tool access that the preparation returned.
 
 ### UI skills without Mixed routing
 
