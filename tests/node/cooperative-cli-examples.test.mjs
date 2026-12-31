@@ -96,6 +96,13 @@ test('final-stage pair documentation matches the runtime', async () => {
   assert.ok(!text.includes('This release opens pairs only for one plan task'));
 });
 
+test('the linked worktree rule also covers work without a plan', () => {
+  const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
+  const item = read('pair-final-stage-common.md').split('\n').find(line => line.startsWith('- In a linked worktree, ')) ?? '';
+  assert.match(item, /For work without a plan, relay Implementer → task Tester → the same Reviewer yourself and put the diff in the Reviewer's brief\.$/);
+  assert.match(read('pair-without-plan-common.md'), /The linked worktree condition of \[Final-stage pairs\]\(pair-final-stage-common\.md#pair-final-stage\) also applies/);
+});
+
 test('question and standalone pair documentation matches the runtime', async () => {
   const {pairInputProblems} = await import('../../lib/runtime/pair-service.mjs');
   const {messageProblems} = await import('../../lib/runtime/pair-relay.mjs');

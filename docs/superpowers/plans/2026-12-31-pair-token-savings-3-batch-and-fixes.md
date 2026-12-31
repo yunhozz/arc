@@ -2048,7 +2048,7 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
 
 **Interfaces:** 없음.
 
-- [ ] **Step 1: 실패하는 테스트.**
+- [x] **Step 1: 실패하는 테스트.**
 
 ```js
 test('the linked worktree rule also covers work without a plan', () => {
@@ -2059,8 +2059,8 @@ test('the linked worktree rule also covers work without a plan', () => {
 });
 ```
 
-- [ ] **Step 2: 실패 확인.**
-- [ ] **Step 3: 문장.** `pair-final-stage-common.md`의 linked worktree 항목:
+- [x] **Step 2: 실패 확인.**
+- [x] **Step 3: 문장.** `pair-final-stage-common.md`의 linked worktree 항목:
 
 ```text
 - In a linked worktree, `diffPath` is outside the worktree, in the repository's common Git directory. ARC opens only that review folder, read-only, to a Claude bridge Reviewer. When the path of that folder contains `[`, `]`, `{`, `}`, `*` or `?`, ARC cannot open it: DO NOT open a `review-fix` pair with a Claude bridge Reviewer there. `pair-open` does not check this. For plan work, correct the findings through the [final plan Reviewer correction loop](verification.md#final-plan-reviewer-correction-loop). For work without a plan, relay Implementer → task Tester → the same Reviewer yourself and put the diff in the Reviewer's brief.
@@ -2074,8 +2074,8 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 
 **C-3이 실패한 경우:** 첫 항목의 지금 글은 그대로 두고 끝에 `For work without a plan, relay Implementer → task Tester → the same Reviewer yourself and put the diff in the Reviewer's brief.`만 더한다. 두 번째 문장은 같다. 테스트도 같다.
 
-- [ ] **Step 4: GEN의 3과 4, 통과 확인.**
-- [ ] **Step 5: 수락과 commit.** `docs(pair): linked worktree의 리뷰 안내 수정`
+- [x] **Step 4: GEN의 3과 4, 통과 확인.**
+- [x] **Step 5: 수락과 commit.** `docs(pair): linked worktree의 리뷰 안내 수정`
 
 **완료 기준**
 - P3-T12-C1(S10): 문서가 실제 동작과 같고, plan이 없는 작업의 절차가 있다.
@@ -2092,6 +2092,8 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 **고정된 것:** 규칙 pin은 짝 문서를 확인하지 않는다(spec 5.1). golden과 rendering baseline은 바뀐다.
 
 **멈출 조건:** `verification.md#final-plan-reviewer-correction-loop` link가 plan 1 뒤에 다른 주소면 멈추고 맞는 주소를 확인한다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-2e24fe76907e`이 수정 없이 첫 검증에서 통과했다. K1 77개, K2 180개, K4 46개 통과, K3 종료 코드 0. 임시 linked worktree에서 문장과 코드의 동작이 같음을 확인했다. rendering baseline은 차이가 없어 바꾸지 않았다.
 
 ---
 

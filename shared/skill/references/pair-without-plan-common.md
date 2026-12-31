@@ -12,7 +12,7 @@ Work without a plan has no cooperative records. Open its pair with `recordMode: 
 | `task-fix` | As with a plan | As with a plan |
 | `review-fix` | Implementer `fixer` `now`; task Tester `chain` `on-demand` or `resume`; the same Reviewer `judge` `resume` | Implementer → Tester → Reviewer |
 
-- An `on-demand` Tester uses `mode: "task"`. A `resume` Tester is the completed Tester of the same task. For a `review-fix` pair, the changes to [Pair roles](pair-collaboration-common.md#pair-roles), the start orders, the `resume` conditions, the finding descriptions in the briefs and the rules for new findings are those of [Final-stage pairs](pair-final-stage-common.md#pair-final-stage).
+- An `on-demand` Tester uses `mode: "task"`. A `resume` Tester is the completed Tester of the same task. For a `review-fix` pair, the changes to [Pair roles](pair-collaboration-common.md#pair-roles), the start orders, the `resume` conditions, the finding descriptions in the briefs and the rules for new findings are those of [Final-stage pairs](pair-final-stage-common.md#pair-final-stage). The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#pair-final-stage) also applies, with its procedure for work without a plan.
 - A failing verdict from Tester or Reviewer goes back to Implementer. Both use the same limit of 3 fixes.
 - Mark a finding `verifyVia: "direct"` at opening only when its fix changes no behavior. A turn that fixes only such findings goes straight to Reviewer. Every other fix goes through Tester, and so does every fix after a Tester failure.
 - After a Tester failure, `openFindingIds` lists only the Tester's findings although the review findings are still unconfirmed. Only `state: "passed"` settles them.
