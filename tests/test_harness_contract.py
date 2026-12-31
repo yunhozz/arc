@@ -7,6 +7,7 @@ import re
 import subprocess
 import unittest
 from tests.codex_agent_source import load_source
+from tests.reference_parts import shared_text
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -426,9 +427,9 @@ def _effective(platform: str, name: str) -> str:
     if name == "core":
         return (skill / "SKILL.md").read_text(encoding="utf-8")
     local = (skill / "references" / f"{name}.md").read_text(encoding="utf-8")
-    common = REPO / "shared/skill/references" / f"{name}-common.md"
-    if common.exists():
-        return local + "\n" + common.read_text(encoding="utf-8")
+    common = shared_text(name)
+    if common is not None:
+        return local + "\n" + common
     return local
 
 

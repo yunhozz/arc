@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { validateCooperativeCommand } from '../../lib/runtime/cooperative-schema.mjs';
+import { sharedText } from './fixtures/effective-doc.mjs';
 
 test('cooperative CLI examples cover the task lifecycle and pass input validation', () => {
   const guide = new URL('../../shared/skill/references/cooperative-cli.md', import.meta.url);
@@ -46,7 +47,7 @@ test('pair collaboration examples match the runtime checks', async () => {
   const {pairInputProblems} = await import('../../lib/runtime/pair-service.mjs');
   const {messageProblems, parsePairBlock} = await import('../../lib/runtime/pair-relay.mjs');
   const {pairRecord} = await import('./pair-fixtures.mjs');
-  const text = fs.readFileSync(new URL('../../shared/skill/references/pair-collaboration-common.md', import.meta.url), 'utf8');
+  const text = sharedText('pair-collaboration');
   const examples = [...text.matchAll(/<!-- pair-example: (pair-[a-z]+) -->\s*```json\n([\s\S]*?)\n```/g)];
   assert.deepEqual([...new Set(examples.map(([, command]) => command))].sort(), ['pair-control', 'pair-open', 'pair-status']);
   for (const [, command, json] of examples) assert.deepEqual(pairInputProblems(command, JSON.parse(json)), [], command);
@@ -60,7 +61,7 @@ test('final-stage pair documentation matches the runtime', async () => {
   const {messageProblems} = await import('../../lib/runtime/pair-relay.mjs');
   const {member, pairRecord} = await import('./pair-fixtures.mjs');
   const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
-  const text = read('pair-collaboration-common.md'), verification = read('verification-common.md');
+  const text = sharedText('pair-collaboration'), verification = read('verification-common.md');
   for (const anchor of ['pair-final-stage', 'pair-without-plan']) assert.ok(text.includes(`<a id="${anchor}"></a>`), anchor);
   const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
   assert.deepEqual([...new Set(opens.map(input => input.kind))].sort(), ['draft-questions', 'final-test-fix', 'review-fix', 'review-observation', 'task-fix']);
@@ -85,7 +86,7 @@ test('question and standalone pair documentation matches the runtime', async () 
   const {messageProblems} = await import('../../lib/runtime/pair-relay.mjs');
   const {member, pairRecord} = await import('./pair-fixtures.mjs');
   const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
-  const text = read('pair-collaboration-common.md'), planning = read('planning-common.md');
+  const text = sharedText('pair-collaboration'), planning = read('planning-common.md');
   for (const anchor of ['pair-questions', 'pair-standalone']) assert.ok(text.includes(`<a id="${anchor}"></a>`), anchor);
   const opens = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json));
   assert.equal(opens.filter(input => input.members.every(entry => entry.route === 'native' && !entry.dispatchId && !entry.agentId)).length, 1);
@@ -104,17 +105,17 @@ test('question and standalone pair documentation matches the runtime', async () 
 
 test('observation pair documentation keeps earlier verdicts', () => {
   const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
-  const text = read('pair-collaboration-common.md');
+  const text = sharedText('pair-collaboration');
   assert.ok(text.includes('<a id="pair-observation"></a>'));
   assert.match(text, /An observation changes no earlier verdict/);
   assert.match(text, /This release opens all six pair kinds/);
-  assert.match(read('verification-common.md'), /pair-collaboration-common\.md#pair-observation/);
+  assert.match(read('verification-common.md'), /pair-observation-common\.md#pair-observation/);
 });
 
 test('observation pair messages match the runtime', async () => {
   const {messageProblems} = await import('../../lib/runtime/pair-relay.mjs');
   const {member, pairRecord} = await import('./pair-fixtures.mjs');
-  const text = fs.readFileSync(new URL('../../shared/skill/references/pair-collaboration-common.md', import.meta.url), 'utf8');
+  const text = sharedText('pair-collaboration');
   const open = [...text.matchAll(/<!-- pair-example: pair-open -->\s*```json\n([\s\S]*?)\n```/g)].map(([, json]) => JSON.parse(json))
     .find(input => input.kind === 'review-observation');
   assert.ok(open, 'missing pair-open example');

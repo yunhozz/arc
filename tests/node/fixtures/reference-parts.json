@@ -1,0 +1,36 @@
+{
+  "pair-collaboration": [
+    {
+      "file": "pair-collaboration-common.md",
+      "readWhen": "any pair is used"
+    },
+    {
+      "file": "pair-procedure-common.md",
+      "readWhen": "Orchestrator is about to open a pair"
+    },
+    {
+      "file": "pair-trouble-common.md",
+      "readWhen": "a pair pauses, raises an `attention` or must be cancelled, its relay stops, a call returns `relay_busy`, or a native role ends without a message"
+    },
+    {
+      "file": "pair-final-stage-common.md",
+      "readWhen": "the pair is `final-test-fix` or `review-fix`"
+    },
+    {
+      "file": "pair-without-plan-common.md",
+      "readWhen": "the pair is for work without a plan"
+    },
+    {
+      "file": "pair-questions-common.md",
+      "readWhen": "the pair is `draft-questions` or `review-observation`"
+    },
+    {
+      "file": "pair-observation-common.md",
+      "readWhen": "the pair is `review-observation`"
+    },
+    {
+      "file": "pair-standalone-common.md",
+      "readWhen": "the pair runs in standalone mode"
+    }
+  ]
+}

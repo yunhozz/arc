@@ -1,15 +1,28 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import referenceParts from './reference-parts.json' with {type: 'json'};
 
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
+
+export function sharedText(name, root = repository) {
+  const directory = path.join(root, 'shared', 'skill', 'references');
+  if (Object.hasOwn(referenceParts, name)) {
+    return referenceParts[name].map(({file}, index) => {
+      const text = fs.readFileSync(path.join(directory, file), 'utf8');
+      return index === 0 ? text : text.replace(/^# [^\r\n]+\r?\n\r?\nRead when: [^\r\n]+\r?\n\r?\n/, '');
+    }).join('\n');
+  }
+  const file = path.join(directory, `${name}-common.md`);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+}
 
 function documentParts(platform, name, root) {
   const relative = name === 'core' ? 'SKILL.md' : `references/${name}.md`;
   const platformText = fs.readFileSync(path.join(root, platform, 'skill', relative), 'utf8');
   if (name === 'core') return [platformText];
-  const shared = path.join(root, 'shared', 'skill', 'references', `${name}-common.md`);
-  return fs.existsSync(shared) ? [platformText, fs.readFileSync(shared, 'utf8')] : [platformText];
+  const shared = sharedText(name, root);
+  return shared === null ? [platformText] : [platformText, shared];
 }
 
 export function effectiveText(platform, name, root = repository) {

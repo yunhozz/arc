@@ -27,7 +27,7 @@ Orchestrator is depth 1. All six specialists report directly at depth 2 without 
 
 Before the first specialist creation or assignment, check whether `arc-role-platform-routing.prepared.json` exists in the platform home that contains this skill (`../../arc-role-platform-routing.prepared.json` relative to this skill directory). If it exists, ARC runs in `Mixed routing` mode: follow [Composite Platform Role Dispatch](#composite-platform-role-dispatch) for every role, starting with `routing-status`, and use only the profile or bridge it returns. NEVER invoke `arc-<role>` or `arc_<role>` names in this mode, even if they are listed. Otherwise use the standalone names below.
 
-Composite native names (`Mixed routing`): Markdown-profile platforms use `arc-routing-<suffix>`; Codex uses `arc_routing_<suffix>`; the suffix is the role name. NEVER pass a model argument when spawning them. Standalone roles pair the same way without a dispatch; see [standalone pairs](pair-collaboration-common.md#pair-standalone).
+Composite native names (`Mixed routing`): Markdown-profile platforms use `arc-routing-<suffix>`; Codex uses `arc_routing_<suffix>`; the suffix is the role name. NEVER pass a model argument when spawning them. Standalone roles pair the same way without a dispatch; see [standalone pairs](pair-standalone-common.md#pair-standalone).
 
 Obey concurrency limits across the tree, including Scouter. No reserved role slots. Read limits before first creation and maintain active ledger/reservations. Parallelize independent tasks only; dependent handoffs are sequential and edit scopes never overlap.
 

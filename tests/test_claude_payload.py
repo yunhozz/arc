@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from tests.qa_model_cases import current_role
+from tests.reference_parts import shared_text
 
 ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = ROOT / 'claude'
@@ -39,9 +40,9 @@ def _document_parts(platform: str, name: str) -> tuple[str, ...]:
     if name == "core":
         return ((skill / "SKILL.md").read_text(encoding="utf-8"),)
     local = (skill / "references" / f"{name}.md").read_text(encoding="utf-8")
-    common = ROOT / "shared/skill/references" / f"{name}-common.md"
-    if common.exists():
-        return local, common.read_text(encoding="utf-8")
+    common = shared_text(name)
+    if common is not None:
+        return local, common
     return (local,)
 
 

@@ -286,9 +286,9 @@ for (const name of selected) {
 
 **Spec과 완료 기준:** S1, S2, S3의 짝 부분
 
-- [ ] **1단계: 준비.** BUILD를 실행한다. 기대: 종료 코드 0.
+- [x] **1단계: 준비.** BUILD를 실행한다. 기대: 종료 코드 0.
 
-- [ ] **2단계: 목록과 실패하는 테스트.** `reference-parts.json`에 `pair-collaboration`을 적는다. 순서는 `pair-collaboration`, `pair-procedure`, `pair-trouble`, `pair-final-stage`, `pair-without-plan`, `pair-questions`, `pair-observation`, `pair-standalone`(모두 `-common.md`)이고, `readWhen`은 스크립트의 조건이다(마침표 없이). `reference-parts.test.mjs`는 아래와 같다.
+- [x] **2단계: 목록과 실패하는 테스트.** `reference-parts.json`에 `pair-collaboration`을 적는다. 순서는 `pair-collaboration`, `pair-procedure`, `pair-trouble`, `pair-final-stage`, `pair-without-plan`, `pair-questions`, `pair-observation`, `pair-standalone`(모두 `-common.md`)이고, `readWhen`은 스크립트의 조건이다(마침표 없이). `reference-parts.test.mjs`는 아래와 같다.
 
 ```js
 import test from 'node:test';
@@ -357,11 +357,11 @@ test('links to split files resolve on every platform', () => {
 });
 ```
 
-- [ ] **3단계: RED 확인.** NODE-TEST `tests/node/reference-parts.test.mjs`. 기대: `pair-procedure-common.md`의 `ENOENT`와 `Read when:` 불일치로 실패. SPLIT-CHECK `pair`도 `missing`이 0보다 크다.
+- [x] **3단계: RED 확인.** NODE-TEST `tests/node/reference-parts.test.mjs`. 기대: `pair-procedure-common.md`의 `ENOENT`와 `Read when:` 불일치로 실패. SPLIT-CHECK `pair`도 `missing`이 0보다 크다.
 
-- [ ] **4단계: 글 옮기기.** `git show aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7:shared/skill/references/pair-collaboration-common.md`의 줄을 대응표대로 잘라 붙인다. 손으로 다시 쓰지 않는다. 범위 사이에는 빈 줄 하나를 두고, "더하는 글"을 넣는다.
+- [x] **4단계: 글 옮기기.** `git show aa393c0ded4dac91bd7f6a38d74e5c3a0ac4dfb7:shared/skill/references/pair-collaboration-common.md`의 줄을 대응표대로 잘라 붙인다. 손으로 다시 쓰지 않는다. 범위 사이에는 빈 줄 하나를 두고, "더하는 글"을 넣는다.
 
-- [ ] **5단계: 옮긴 글 안의 주소.** 가리키는 절이 다른 파일에 있으면 `#` 앞에 파일 이름을 붙인다. 같은 파일이면 그대로 둔다.
+- [x] **5단계: 옮긴 글 안의 주소.** 가리키는 절이 다른 파일에 있으면 `#` 앞에 파일 이름을 붙인다. 같은 파일이면 그대로 둔다.
 
 | 가리키는 anchor | 파일 이름 | 고칠 원본 행 |
 |---|---|---|
@@ -375,27 +375,27 @@ test('links to split files resolve on every platform', () => {
 
   다른 공용 문서: `coordination-common.md:30` → `pair-standalone-common.md`, `verification-common.md:17` → `pair-final-stage-common.md`, `:72` → `pair-observation-common.md`, `:140` → `pair-without-plan-common.md`, `planning-common.md:46` → `pair-questions-common.md`.
 
-- [ ] **6단계: platform 문서.** `claude`와 `codex`의 `pair-collaboration.md`를 고친다.
+- [x] **6단계: platform 문서.** `claude`와 `codex`의 `pair-collaboration.md`를 고친다.
   - 4행의 첫 link 앞에 `Read when: any pair is used.`와 빈 줄을 넣는다.
   - 14, 19, 24, 29, 39행의 link를 옮겨 간 파일로 바꾼다(글자와 주소 둘 다). 각 link 앞에 `Read when: <조건>. Otherwise skip this section.`과 빈 줄을 넣는다.
   - Question pairs 절 뒤에 `<a id="pair-observation"></a>`, `### Observation pairs`와 `pair-observation-common.md#pair-observation` link를, Orchestrator procedure 절 뒤에 `### Pair trouble`과 `pair-trouble-common.md#pair-trouble` link를 같은 모양으로 더한다. link 줄은 기존 문장 `Shared text for this section: [...](...). It applies here exactly as if written in place.`을 쓴다.
 
-- [ ] **7단계: `SKILL.md`.** `claude`와 `codex`의 60행 끝 `ending a pair |`를 `ending a pair. Shared files: ... |`로 바꾼다. `...`는 목록 순서대로 `` `<file>`: <조건> ``을 `; `로 이은 글이다. 표 바로 뒤에 아래 문단을 더한다.
+- [x] **7단계: `SKILL.md`.** `claude`와 `codex`의 60행 끝 `ending a pair |`를 `ending a pair. Shared files: ... |`로 바꾼다. `...`는 목록 순서대로 `` `<file>`: <조건> ``을 `; `로 이은 글이다. 표 바로 뒤에 아래 문단을 더한다.
 
 ```text
 **Shared files:** When a row lists shared files, also read, in one response, each one in `references/` whose condition holds. If it is unclear whether a condition holds, read that file.
 ```
 
-- [ ] **8단계: 테스트 도구.**
+- [x] **8단계: 테스트 도구.**
   - `effective-doc.mjs`: `sharedText`를 만들고 `documentParts`가 쓴다. 첫 파일은 그대로, 나머지는 `/^# [^\r\n]+\r?\n\r?\nRead when: [^\r\n]+\r?\n\r?\n/`을 지운 뒤 `\n`으로 잇는다. 나눈 파일의 제목이 `## ...` 절을 끊지 않게 하기 위해서다.
   - `tests/reference_parts.py`: 같은 규칙. 세 Python 테스트의 문서 읽기 함수(`test_harness_contract.py:424-432`, `test_arc_policy.py:18-26`, `test_claude_payload.py:37-45`)가 `from tests.reference_parts import shared_text`로 쓴다.
   - `cooperative-cli-examples.test.mjs:49,63,88,107,117`: 짝 문서를 `sharedText('pair-collaboration')`으로 읽는다. 111행은 `/pair-observation-common\.md#pair-observation/`으로 바꾼다.
   - `test_arc_policy.py:119-126`: 끝의 ` |`를 뺀 글로 시작하는 줄이 네 platform 모두 정확히 하나인지 확인한다.
   - `instruction-language.test.mjs`: 새 짝 문서 7개를 목록에 더한다.
 
-- [ ] **9단계: 생성물.** MANIFEST, GOLDEN을 차례로 실행한다. GOLDEN 뒤 `git diff --stat`에서 golden의 변경이 새 파일 7개와 이 작업이 바꾼 문서뿐인지 본다.
+- [x] **9단계: 생성물.** MANIFEST, GOLDEN을 차례로 실행한다. GOLDEN 뒤 `git diff --stat`에서 golden의 변경이 새 파일 7개와 이 작업이 바꾼 문서뿐인지 본다.
 
-- [ ] **10단계: GREEN 확인.** 아래 필수 검사를 모두 실행한다.
+- [x] **10단계: GREEN 확인.** 아래 필수 검사를 모두 실행한다.
 
 **완료 기준**
 
@@ -420,6 +420,8 @@ test('links to split files resolve on every platform', () => {
 **고정해 둔 곳(찾은 근거):** `cooperative-cli-examples.test.mjs:49-117`(파일 이름, 예시), `test_arc_policy.py:121`(표의 행 전체), `test_claude_payload.py:462-467`(Support 표), `:423-424`(`SKILL.md`의 link 집합. 새 이름은 link가 아니라 백틱으로 적으므로 그대로), `instruction-language.test.mjs:18`, `installed-layout-golden.json`(16개 조합), `MANIFEST.sha256:319`. 규칙 pin은 짝 문서를 확인하지 않는다.
 
 **멈출 조건:** 옮긴 글을 고쳐야 검사가 통과함, `rule-pins.json`의 변경이 필요함, `SKILL.md`가 크기 한도를 넘음, 스크립트의 줄 범위와 원본이 맞지 않음.
+
+**실행 결과:** 2026-12-31, 짝 `pair-4e81ace18e31`이 수정 없이 첫 검증에서 통과했다. K1의 네 집계 0, K2 332개, K3 197개 통과, K4~K6 종료 코드 0.
 
 ---
 
