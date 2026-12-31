@@ -21,13 +21,13 @@ import {createLease, dispatchDirectory, readLease} from '../../lib/runtime/role-
 import {PLATFORMS, createToken} from '../../lib/mcp/config.mjs';
 import {startArcMcpServer} from '../../lib/mcp/server.mjs';
 import {
-  OBSERVE_WAIT_LIMIT_MS, RUNTIME_CORE_MODULES, TOOLS, createRuntimeLoader, createToolHandler,
+  BATCH_TOOLS, OBSERVE_WAIT_LIMIT_MS, RUNTIME_CORE_MODULES, TOOLS, batchTimeLimitMs, createRuntimeLoader, createToolHandler,
   compactStatus, readRuntimeCoreState, summarizeDecision, summarizeStatus, toolInputSchema,
 } from '../../lib/mcp/tools.mjs';
 import {createTempGitRepo} from './fixtures/temp-git-repo.mjs';
 import {withPath} from './fixtures/ps-stub.mjs';
 import {createRoutingFixture} from './role-fixtures.mjs';
-import {initInput} from '../harness/mcp-response-capture.mjs';
+import {initInput, noteInput} from '../harness/mcp-response-capture.mjs';
 
 const toolNames = [
   'arc_init', 'arc_record', 'arc_status', 'arc_reconcile', 'arc_prepare', 'arc_result',
@@ -85,6 +85,164 @@ async function fixture(t) {
   });
   return {cwd, env, handler, userHome, home};
 }
+
+const step = (tool, input = {}, extra = {}) => ({tool, input, ...extra});
+const allowed = (result = {}) => ({exitCode: 0, result: {decision: 'allow', ...result}});
+function batchOf(answer = () => allowed(), overrides = {}) {
+  const calls = [];
+  const handler = stubHandler({loadRuntime: () => ({
+    executeWorkflowRequest(request) { calls.push(request); return answer(request, calls.length - 1); },
+  }), ...overrides});
+  return {calls, handler, run: (steps, over = {}) => handler('arc_batch', {...params, ...over, steps})};
+}
+const prepareStep = (operation, over = {}) => step('arc_prepare', {operation, ...over});
+
+test('arc_batch refuses every invalid form before any step runs', async () => {
+  const cases = [
+    [[], 'steps'],
+    [Array.from({length: 11}, () => step('arc_record')), 'steps'],
+    [['x'], 'steps[0]'],
+    [[{...step('arc_record'), extra: 1}], 'steps[0]'],
+    [[step('arc_cancel')], 'steps[0].tool'],
+    [[step('arc_batch')], 'steps[0].tool'],
+    [[{tool: 'arc_record'}], 'steps[0].input'],
+    [[step('arc_handoff_record_write', {content: 'x'})], 'steps[0].slug'],
+    [[step('arc_record', {}, {slug: 's'})], 'steps[0].slug'],
+    [[step('arc_record', {}, {view: 'compact'})], 'steps[0].view'],
+    [[step('arc_run_dispatch', {}, {view: 'full'})], 'steps[0].view'],
+    [[step('arc_record', {expectedRevision: '$revision'})], 'steps[0].input.expectedRevision'],
+    [[step('arc_record'), step('arc_prepare_dispatch', {expectedRevision: '$revision'})], 'steps[1].input.expectedRevision'],
+    [[step('arc_record'), step('arc_record', {actor: {id: '$revision'}})], 'steps[1].input.actor.id'],
+    [[step('arc_run_dispatch', {dispatchId: '$dispatchId:0'})], 'steps[0].input.dispatchId'],
+    [[step('arc_record'), step('arc_run_dispatch', {dispatchId: '$dispatchId:0'})], 'steps[1].input.dispatchId'],
+    [[step('arc_prepare_dispatch'), step('arc_run_dispatch', {brief: '$dispatchId:0'})], 'steps[1].input.brief'],
+    [[step('arc_record', {requestId: 'a'}), step('arc_record', {requestId: 'a'})], 'steps[1].input.requestId'],
+    [[step('arc_observe', {})], 'steps[0].input.event'],
+    [[step('arc_observe', {event: 'failed'})], 'steps[0].input.event'],
+    [[step('arc_observe', {event: 'started', waitMs: 0})], 'steps[0].input.waitMs'],
+    ...['push', 'merge', 'deploy', 'publish'].map(name => [[prepareStep(name)], 'steps[0].input.operation']),
+    [[step('arc_record'), prepareStep('accept')], 'steps[1].input.operation'],
+    [[prepareStep('accept'), step('arc_record')], 'steps[1]'],
+    [[step('arc_record'), prepareStep('commit')], 'steps[1].input.operation'],
+    [[prepareStep('commit'), step('arc_record')], 'steps[0].input.operation'],
+    [[step('arc_pair_open'), step('arc_pair_open')], 'steps[1].tool'],
+  ];
+  for (const [steps, field] of cases) {
+    const {calls, run} = batchOf();
+    const response = await run(steps), {exitCode, result} = body(response);
+    assert.equal(response.isError, false, field);
+    assert.deepEqual([exitCode, result.decision, result.reasonCode, result.invalidFields[0].field, calls.length],
+      [2, 'deny', 'invalid_request', field, 0], JSON.stringify(steps).slice(0, 200));
+  }
+  for (const steps of [[prepareStep('accept')], [prepareStep('commit')], [prepareStep('accept'), prepareStep('commit')]]) {
+    assert.equal(body(await batchOf().run(steps)).exitCode, 0);
+  }
+});
+
+test('arc_batch passes on only the record revision and a dispatch ID', async () => {
+  const {calls, run} = batchOf(({command}, index) =>
+    allowed({...(command === 'prepare-dispatch' ? {dispatchId: 'd-9'} : {}), revision: 10 + index}));
+  const {exitCode, result} = body(await run([
+    step('arc_init'), step('arc_record', {expectedRevision: '$revision'}), step('arc_prepare_dispatch', {expectedRevision: 'rev-1'}),
+    step('arc_run_dispatch', {dispatchId: '$dispatchId:2', brief: 'costs $revision'}),
+    step('arc_result', {expectedRevision: '$revision', result: {data: {agentId: '$dispatchId:2'}}}),
+    step('arc_pair_open', {members: [{dispatchId: '$dispatchId:2'}, {start: 'on-demand'}]}),
+    step('arc_handoff_record_write', {content: 'x'}, {slug: 's'}),
+  ]));
+  assert.deepEqual([exitCode, result.decision, result.stopped, result.notRun], [0, 'allow', null, []]);
+  assert.deepEqual(result.steps.map(({index, tool}) => [index, tool]).at(-1), [6, 'arc_handoff_record_write']);
+  assert.equal(calls[1].input.expectedRevision, 10);
+  assert.deepEqual(calls[3].input, {dispatchId: 'd-9', brief: 'costs $revision'});
+  // The dispatch in between does not move the record revision.
+  assert.deepEqual([calls[4].input.expectedRevision, calls[4].input.result.data.agentId], [11, 'd-9']);
+  assert.deepEqual(calls[5].input.members, [{dispatchId: 'd-9'}, {start: 'on-demand'}]);
+  assert.deepEqual([calls[6].workflowId, calls[6].slug], [undefined, 's']);
+});
+
+test('arc_batch stops at the first step that is not allowed', async () => {
+  const cases = [
+    [{exitCode: 2, result: {decision: 'deny'}}, [2, 'deny', 'step_not_allowed', false]],
+    [{exitCode: 3, result: {decision: 'hold'}}, [3, 'hold', 'step_not_allowed', false]],
+    [{exitCode: 0, result: {decision: 'hold'}}, [3, 'hold', 'step_not_allowed', false]],
+    [{exitCode: 1, result: {decision: 'hold'}}, [1, 'hold', 'step_not_allowed', true]],
+    [null, [1, 'hold', 'server_error', true]],
+  ];
+  for (const [answer, expected] of cases) {
+    const {calls, run} = batchOf((_request, index) => {
+      if (index === 0) return allowed({tokens: {watch: 'one-time'}});
+      if (answer === null) throw Error('runtime failed');
+      return answer;
+    });
+    const {exitCode, result} = body(await run([step('arc_pair_open'), step('arc_result'), step('arc_record')]));
+    assert.deepEqual([exitCode, result.decision, result.stopped.reason, result.stopped.uncertain], expected);
+    assert.deepEqual([result.stopped.index, result.notRun, calls.length], [1, [2], 2]);
+    assert.equal(result.steps[0].result.tokens.watch, 'one-time');
+    assert.equal(Object.hasOwn(result.steps[1], 'serverError'), answer === null);
+  }
+});
+
+test('arc_batch starts no step after its time limit', async () => {
+  assert.deepEqual(PLATFORMS.map(batchTimeLimitMs), PLATFORMS.map(platform => platform === 'codex' ? 147000 : 34000));
+  for (const [elapsed, ran] of [[34000, 2], [34001, 1]]) {
+    let clock = 0;
+    const {calls, run} = batchOf(() => { clock += elapsed; return allowed(); }, {now: () => clock});
+    const {exitCode, result} = body(await run([step('arc_record'), step('arc_record')]));
+    assert.equal(calls.length, ran);
+    if (ran === 1) {
+      assert.deepEqual([exitCode, result.decision, result.stopped, result.notRun],
+        [3, 'hold', {index: 1, reason: 'time_limit', uncertain: false}, [1]]);
+    }
+  }
+});
+
+test('arc_batch does not start a role whose brief still needs the preparation result', async () => {
+  const start = [step('arc_prepare_dispatch'), step('arc_run_dispatch', {dispatchId: '$dispatchId:0'})];
+  const none = {surfaces: ['none'], delivery: 'none', materials: [], briefText: null, warnings: []};
+  for (const [extra, stopped] of [
+    [{}, false], [{toolAccess: {conditions: []}}, false], [{uiSkills: none}, false],
+    [{toolAccessDefault: {applied: false, reason: 'explicit_request'}}, false], [{toolAccessDefault: {applied: true}}, false],
+    [{toolAccess: {conditions: ['c']}}, true], [{toolAccessSuggestion: {envPresets: ['npm']}}, true],
+    [{uiSkills: {...none, delivery: 'runtime', materials: [{id: 'm'}]}}, true], [{uiSkills: {...none, warnings: [{code: 'w'}]}}, true],
+    [{toolAccessDefault: {applied: false, reason: 'unavailable'}}, true],
+  ]) {
+    const {calls, run} = batchOf(() => allowed({dispatchId: 'd-1', ...extra}));
+    const {exitCode, result} = body(await run(start));
+    assert.deepEqual([calls.length, exitCode, result.stopped?.reason ?? null],
+      stopped ? [1, 3, 'brief_input_required'] : [2, 0, null], JSON.stringify(extra));
+  }
+  const {calls, run} = batchOf(() => allowed({dispatchId: 'd-1', toolAccess: {conditions: ['c']}}));
+  assert.equal(body(await run([start[0], step('arc_handoff_record_write', {content: 'x'}, {slug: 's'})])).exitCode, 0);
+  assert.equal(calls.length, 2);
+});
+
+test('arc_batch returns each step as the single tool does and logs one call', async () => {
+  const events = [], answer = () => allowed({revision: 1, proposedTransition: {big: true}});
+  const {handler, run} = batchOf(answer, {onCall: event => events.push(event.tool)});
+  for (const view of [undefined, 'summary', 'full']) {
+    const extra = view ? {view} : {};
+    const single = body(await handler('arc_record', {...params, input: {}, ...extra}));
+    assert.deepEqual(body(await run([step('arc_record', {}, extra)])).result.steps[0], {index: 0, tool: 'arc_record', ...single});
+  }
+  assert.deepEqual(events, Array(3).fill(['arc_record', 'arc_batch']).flat());
+  const off = stubHandler({readConfig: () => ({...config, enabled: false})});
+  assert.equal(body(await off('arc_batch', {...params, steps: [step('arc_record')]})).serverError.code, 'server_disabled');
+});
+
+test('repeating a finished batch changes no state', async t => {
+  const {cwd, handler} = await fixture(t);
+  const send = steps => handler('arc_batch', {platform: 'claude', cwd, workflow: 'w1', steps}).then(body);
+  const file = path.join(cwd, '.git/arc/workflows/w1/state.json');
+  const note = (id, revision) => step('arc_record', {...noteInput(id, 0, 'Fixture note'), expectedRevision: revision});
+  const opening = [step('arc_init', initInput), note('first', '$revision'), note('second', '$revision')];
+  assert.deepEqual([(await send(opening)).exitCode, JSON.parse(await fs.readFile(file, 'utf8')).revision], [0, 2]);
+  const saved = await fs.readFile(file, 'utf8');
+  const again = await send(opening);
+  assert.deepEqual([again.exitCode, again.result.stopped, again.result.notRun],
+    [1, {index: 0, reason: 'step_not_allowed', uncertain: true}, [1, 2]]);
+  const replay = await send([note('first', 0), note('third', '$revision')]);
+  assert.deepEqual([replay.exitCode, replay.result.stopped.index, replay.result.notRun], [3, 0, [1]]);
+  assert.equal(await fs.readFile(file, 'utf8'), saved);
+});
 
 test('tool table matches runtime commands', () => {
   assert.equal(TOOLS.length, 20);
@@ -1381,6 +1539,9 @@ test('tools/list advertises the runtime input guides', async t => {
   for (const name of decisionTools) assert.deepEqual(tools[name].inputSchema.properties.view, decisionViews, name);
   assert.deepEqual(tools.arc_status_batch.inputSchema.properties.view, statusViews);
   for (const guide of Object.values(EXPECTED_GUIDES)) assert.doesNotMatch(JSON.stringify(guide), /oneOf|anyOf|allOf|"if"|"then"/);
+  const {steps} = tools.arc_batch.inputSchema.properties;
+  assert.deepEqual(tools.arc_batch.inputSchema.required, ['platform', 'cwd', 'workflow', 'steps']);
+  assert.deepEqual([steps.minItems, steps.maxItems, steps.items.properties.tool.enum], [1, 10, [...BATCH_TOOLS]]);
 });
 
 test('HTTP calls pass incomplete input to the runtime', async t => {

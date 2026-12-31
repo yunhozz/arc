@@ -8,9 +8,9 @@
 
 **Tech Stack:** Node ESM, TypeScript(`src/runtime`, `src/mcp`), `node:test`. 새 의존성은 없다.
 
-**Spec:** `docs/superpowers/specs/2026-12-31-pair-token-savings-design.md`, version 2, SHA-256 `c2464b327890e1053a2e24978198b51c6b312f3df9a8f1b1c064036b7f3955b7`. version 1은 2026-12-31에 사용자가 승인했고, version 2의 변경은 이 plan의 승인 때 함께 승인받는다. 범위는 5.2~5.6절, 6.3절, S4~S10이다.
+**Spec:** `docs/superpowers/specs/2026-12-31-pair-token-savings-design.md`, version 4, SHA-256 `b8cc36318821cebe1faf72e98910eb061e58140105498ec2a2d748a4d2ad962b`. version 1~4 모두 2026-12-31에 사용자가 승인했다. 범위는 5.2~5.6절, 6.3절, S4~S10이다.
 
-**앞선 것:** plan 1(문서 나누기), plan 2(`arc watch`), 중간 측정, 작은 확인 C-1~C-3이 모두 끝나야 시작한다.
+**앞선 것:** plan 1(문서 나누기), plan 2(`arc watch`), 중간 측정, 작은 확인 C-1~C-3이 모두 끝나야 시작한다. 2026-12-31에 모두 끝났고 세 확인이 다 통과해 빼는 작업은 없다.
 
 **대상:** checkout `/Users/yunho/Desktop/project/arc`, branch `feat/direct-role-collaboration`. BASE는 세 plan의 승인 뒤 만드는 계획 문서 commit이다.
 
@@ -159,7 +159,7 @@ tests/node/runtime-versions.test.mjs tests/node/runtime-assets.test.mjs tests/no
 - `batchInputSchema()`, `batchGuideSchema()`
 - `ToolHandlerOptions.now?: () => number`
 
-- [ ] **Step 1: 실패하는 테스트.** `mcp-tools.test.mjs`의 import에 `BATCH_TOOLS, batchTimeLimitMs`를, 하네스 import에 `noteInput`을 더하고 아래를 더한다.
+- [x] **Step 1: 실패하는 테스트.** `mcp-tools.test.mjs`의 import에 `BATCH_TOOLS, batchTimeLimitMs`를, 하네스 import에 `noteInput`을 더하고 아래를 더한다.
 
 ```js
 const step = (tool, input = {}, extra = {}) => ({tool, input, ...extra});
@@ -331,9 +331,9 @@ test('repeating a finished batch changes no state', async t => {
 
 `mcp-management.test.mjs:397`과 `mcp-auth.test.mjs:75`의 `+ 1`은 `+ 2`로 바꾼다. `TOOLS.length===20`은 유지한다.
 
-- [ ] **Step 2: 실패 확인.** NODE-TEST로 세 파일을 실행한다. 기대: `BATCH_TOOLS` import 오류로 `mcp-tools`가 실패하고, 다른 두 파일은 도구 수로 실패한다.
+- [x] **Step 2: 실패 확인.** NODE-TEST로 세 파일을 실행한다. 기대: `BATCH_TOOLS` import 오류로 `mcp-tools`가 실패하고, 다른 두 파일은 도구 수로 실패한다.
 
-- [ ] **Step 3: 구현.** `tools.mts`에 더한다.
+- [x] **Step 3: 구현.** `tools.mts`에 더한다.
 
 ```ts
 // ToolParams
@@ -574,8 +574,8 @@ const startsPrepared = ({tool, input}: BatchStep, index: number) => {
     {...BATCH_TOOL, schema: batchInputSchema(), guide: batchGuideSchema(), handle: handleTool},
 ```
 
-- [ ] **Step 4: GEN과 통과 확인.** GEN의 1, 3, 4를 실행하고 필수 검사를 돌린다. 기대: 모두 통과.
-- [ ] **Step 5: 수락과 commit(Orchestrator).** `feat(mcp): 정해진 ARC 호출을 묶는 arc_batch 추가`
+- [x] **Step 4: GEN과 통과 확인.** GEN의 1, 3, 4를 실행하고 필수 검사를 돌린다. 기대: 모두 통과.
+- [x] **Step 5: 수락과 commit(Orchestrator).** `feat(mcp): 정해진 ARC 호출을 묶는 arc_batch 추가`
 
 **완료 기준**
 - P3-T1-C1(S4): 여덟 가지 거부마다 테스트가 있고, 거부하면 실행한 단계가 0이다.
@@ -594,6 +594,8 @@ const startsPrepared = ({tool, input}: BatchStep, index: number) => {
 **고정된 것:** 도구 수(위 두 줄), 도구 설명과 guide(`mcp-tools.test.mjs:1338-1384`, 기존 값 유지), `platform-registry.test.mjs:26`, MANIFEST. `arc_status_batch`로 전체 검색해 도구 이름을 나열하는 다른 테스트가 없음을 확인했다. 문서의 도구 표는 T9가 고친다.
 
 **멈출 조건:** `arc_init`의 결과에 정수 `revision`이나 `decision: "allow"`가 없으면 멈추고 실제 결과를 알린다(spec 5.2의 전제가 다르다).
+
+**실행 결과:** 2026-12-31, 짝 `pair-ba4060b16224`이 수정 없이 첫 검증에서 통과했다. K1 121개 통과(Windows 전용 1개 건너뜀), K2 127개 통과, K3과 K4 종료 코드 0.
 
 ---
 
@@ -1673,12 +1675,13 @@ await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,git
 
 ## P3-T9: 규칙 문장(기본)
 
-**목표와 범위:** T1, T2, T4, T5, T3의 동작을 공용 문서와 운영 문서에 적는다. C-1~C-3에 기대는 문장은 넣지 않는다(spec 5.3).
+**목표와 범위:** T1, T2, T4, T5, T3의 동작을 공용 문서와 운영 문서에 적는다. C-1~C-3에 기대는 문장은 넣지 않는다(spec 5.3). platform `coordination.md` 4개에서는 plan 1이 조건 안에 남긴 글을 항상 읽는 자리로 옮긴다(spec 5.1).
 
 **Files**
 - Modify: `shared/skill/references/coordination-common.md`, `coordination-dispatch-common.md`, `pair-collaboration-common.md`, `pair-procedure-common.md`, `pair-trouble-common.md`, `pair-final-stage-common.md`
+- Modify: `claude/skill/references/coordination.md`, `codex/skill/references/coordination.md`, `gemini/skill/references/coordination.md`, `grok/skill/references/coordination.md`
 - Modify: `docs/harness-operation.md`, `docs/harness-operation-ko.md`
-- Test: `tests/node/pair-reference.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`
+- Test: `tests/node/pair-reference.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/reference-parts.test.mjs`
 - Fixture: `tests/node/fixtures/installed-layout-golden.json`, `rendering-baseline.json`. Generated: `MANIFEST.sha256`
 
 **Parallel:**
@@ -1721,7 +1724,22 @@ test('the batch documentation names every allowed tool and stop', async () => {
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: anchor가 없어 첫 테스트가 `null`로, 두 번째는 표의 행이 없어 실패한다.
+`reference-parts.test.mjs`:
+
+```js
+test('a conditional section holds only its condition and links', () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) for (const name of list(`${platform}/skill/references/`)) {
+    let conditional = false;
+    for (const line of read(`${platform}/skill/references/${name}`).split('\n')) {
+      if (/^#{1,6} /.test(line)) conditional = false;
+      else if (line.endsWith('Otherwise skip to the next heading.')) conditional = true;
+      else if (conditional) assert.match(line, /^$|^<a id=|^Shared text for this section: /, `${platform}/${name}`);
+    }
+  }
+});
+```
+
+- [ ] **Step 2: 실패 확인.** 기대: anchor가 없어 첫 테스트가 `null`로, 두 번째는 표의 행이 없어, 세 번째는 `coordination.md`의 `### Shared dispatch rules`에 남은 글 때문에 실패한다.
 - [ ] **Step 3: `coordination-common.md`.**
   - `**Batch calls:**` 항목을 spec 5.3의 후 문장으로 바꾼다.
 
@@ -1809,6 +1827,8 @@ As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepar
 
   - `rg -n "start_member|prepare-dispatch" shared/skill/references/pair-*.md`로 native `on-demand` 순서를 다르게 적은 다른 문장을 찾는다. 있으면 위 순서를 가리키도록 고치고 목록을 보고한다.
 
+  - platform `coordination.md` 4개: `### Shared dispatch rules` 절의 link 줄 뒤에 있는 글 한 문단 바로 앞에 빈 줄로 나눈 제목 `### Dispatch history and host limits`를 둔다. 이 제목에는 조건 줄을 붙이지 않는다. 문단의 글, 다른 제목, 조건, link, 순서는 바꾸지 않는다.
+
 - [ ] **Step 6: 운영 문서.** `docs/harness-operation.md`의 "Several workflows" 행 뒤에 더한다.
 
 ```text
@@ -1828,12 +1848,13 @@ As in [Opening a pair](pair-procedure-common.md#opening-a-pair). Give it `prepar
 - P3-T9-C1: spec 5.3의 문장이 정한 파일에 그대로 있다.
 - P3-T9-C2(S6): 실제 문서에서 붙일 글을 읽을 수 있고 token 절차가 없다.
 - P3-T9-C3: 문서의 짝 예시가 모두 입력 확인을 통과한다. 규칙 pin은 바뀌지 않는다.
+- P3-T9-C4(S3): platform 문서의 조건 붙은 절에는 조건 줄과 link만 있고, 옮긴 문단의 글은 이전과 같다.
 
 **필수 검사**
 
 | ID | 명령 |
 |---|---|
-| T9-K1 | NODE-TEST `tests/node/pair-reference.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/rule-pins.test.mjs` |
+| T9-K1 | NODE-TEST `tests/node/pair-reference.test.mjs tests/node/cooperative-cli-examples.test.mjs tests/node/instruction-language.test.mjs tests/node/rule-pins.test.mjs tests/node/reference-parts.test.mjs tests/node/instruction-layout.test.mjs tests/node/composite-instructions.test.mjs` |
 | T9-K2 | NODE-TEST `tests/node/installed-layout-golden.test.mjs tests/node/plan.test.mjs tests/node/test-baselines.test.mjs tests/node/manifest.test.mjs` |
 | T9-K3 | PINS |
 | T9-K4 | `ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests/test_harness_contract.py` |
@@ -2075,3 +2096,9 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 **전체 회귀:** 할지는 Orchestrator가 최종 Tester를 배정하기 전에 사용자에게 묻는다. 잠정 판단은 "영향이 넓음"이다. runtime 공용 module과 설치 목록이 바뀌기 때문이다. 사용자가 원하지 않으면 위 표와 검사로 대신한다.
 
 **최종 동작 확인:** 이 단계에서는 없음. 화면 변경이 없고, 실제 짝의 동작은 재설치 뒤의 F1~F18이 확인한다.
+
+## 개정 이력
+
+| 날짜 | 변경 | 이유 |
+|---|---|---|
+| 2026-12-31 | P3-T9에 platform `coordination.md` 4개, 테스트 `a conditional section holds only its condition and links`, 기준 P3-T9-C4를 더함. spec 표기를 version 4로 고치고 C-1~C-3의 통과를 적음 | `Mixed routing`을 쓰지 않는 독자가 Gemini와 Grok의 host 제한과 옛 배정 기록의 위치를 건너뛰었다. 사용자가 같은 날 승인했다 |

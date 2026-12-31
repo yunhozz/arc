@@ -28,6 +28,7 @@ export interface ToolParams {
   input?: Record<string, unknown>;
   view?: StatusView;
   items?: unknown;
+  steps?: unknown;
 }
 
 interface RuntimeRequest {
@@ -68,6 +69,7 @@ interface ToolHandlerOptions {
   userHome: string;
   onCall?: ((event: ResponseMeta & {tool: string; platform: Platform}) => void) | null;
   observeWaitLimitMs?: Readonly<Record<Platform, number>>;
+  now?: () => number;
 }
 
 function defineTool(command: string,
@@ -124,6 +126,38 @@ export const STATUS_BATCH_TOOL = Object.freeze({
   name: 'arc_status_batch',
   description: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
 } as const);
+
+const BATCH_MAX_STEPS = 10;
+export const BATCH_TOOLS: readonly string[] = Object.freeze([
+  'arc_handoff_record_write', 'arc_init', 'arc_record', 'arc_prepare', 'arc_result', 'arc_reconcile',
+  'arc_prepare_dispatch', 'arc_run_dispatch', 'arc_resume', 'arc_observe', 'arc_pair_open',
+]);
+
+export const BATCH_TOOL = Object.freeze({
+  name: 'arc_batch',
+  description: 'Run 1–10 ARC calls that are already decided, in order, and stop at the first one that is not allowed. ' +
+    'Use "$revision" as expectedRevision for the revision of the previous record step and "$dispatchId:<n>" for the dispatch that step n prepared. ' +
+    'If the response is lost or stopped.uncertain is true, check the state before you send only the remaining steps.',
+} as const);
+
+/** The time that the last started step may still need inside the longest host call. */
+const BATCH_LAST_STEP_MS = 15000;
+const MEASURED_WAIT_LIMITS = Object.values(OBSERVE_WAIT_LIMIT_MS).filter(limit => limit > 0);
+
+/** An unmeasured platform gets the shortest measured limit. */
+export function batchTimeLimitMs(platform: Platform) {
+  return (OBSERVE_WAIT_LIMIT_MS[platform] || Math.min(...MEASURED_WAIT_LIMITS)) - BATCH_LAST_STEP_MS;
+}
+
+export function batchInputSchema() {
+  return {
+    type: 'object' as const, additionalProperties: false as const, required: ['platform', 'cwd', 'workflow', 'steps'],
+    properties: {
+      platform: {enum: [...PLATFORMS]}, cwd: {type: 'string', minLength: 1}, workflow: {type: 'string'},
+      steps: {type: 'array', items: {type: 'object'}},
+    },
+  };
+}
 
 export function statusBatchInputSchema() {
   return {
@@ -259,6 +293,15 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
   arc_handoff_record_write: inputGuide({content: TEXT}, {}, {open: true}),
   arc_handoff_record_save_revision: inputGuide({sourcePath: {type: 'string'}, contentHash: {type: 'string'}, name: {type: 'string'}}),
 });
+
+export function batchGuideSchema() {
+  const schema = batchInputSchema();
+  return {...schema, properties: {...schema.properties, steps: {
+    ...schema.properties.steps, minItems: 1, maxItems: BATCH_MAX_STEPS,
+    items: inputGuide({tool: {enum: [...BATCH_TOOLS]}, input: OBJECT}, {slug: TEXT, view: {enum: [...DECISION_VIEWS]}}),
+    description: 'Each input is the input of that tool. slug is only for arc_handoff_record_write.',
+  }}};
+}
 
 // Same schema as the checking one, with only properties.input replaced by the guide.
 export function guideSchema<T extends {properties: object}>(check: T, input: InputGuide | undefined): T {
@@ -671,10 +714,137 @@ function parseStatusBatch({items, cwd}: ToolParams) {
   return {batch};
 }
 
+interface BatchStep {
+  tool: string;
+  input: Record<string, unknown>;
+  slug?: string;
+  view?: StatusView;
+}
+
+const REVISION_REFERENCE = '$revision';
+const REVISION_STEPS = ['arc_record', 'arc_prepare', 'arc_result', 'arc_reconcile'];
+const RECORD_STEPS = ['arc_init', ...REVISION_STEPS];
+const DISPATCH_STEPS = ['arc_run_dispatch', 'arc_resume', 'arc_observe'];
+const EXTERNAL_OPERATIONS = ['push', 'merge', 'deploy', 'publish'];
+/** Only a whole value is a reference. The same characters inside a longer text stay text. */
+const isReference = (value: string) => value === REVISION_REFERENCE || /^\$dispatchId(?::\S*)?$/.test(value);
+const preparedStep = (value: string) => {
+  const match = /^\$dispatchId:(0|[1-9]\d*)$/.exec(value);
+  return match ? Number(match[1]) : null;
+};
+
+/** Copies a JSON value and lets `change` replace each string. `place` is written as in `members[0].dispatchId`. */
+function mapStrings(value: unknown, change: (place: string, text: string) => unknown, place = ''): unknown {
+  if (typeof value === 'string') return change(place, value);
+  if (Array.isArray(value)) return value.map((item, index) => mapStrings(item, change, `${place}[${index}]`));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+    [key, mapStrings(item, change, place ? `${place}.${key}` : key)]));
+}
+
+/** What a reference at this place must be, or null when none may stand there. */
+function referenceAt(tool: string, place: string): 'revision' | 'dispatch' | null {
+  if (place === 'expectedRevision') return REVISION_STEPS.includes(tool) ? 'revision' : null;
+  if (place === 'dispatchId') return DISPATCH_STEPS.includes(tool) ? 'dispatch' : null;
+  if (tool === 'arc_pair_open') return /^members\[\d+\]\.dispatchId$/.test(place) ? 'dispatch' : null;
+  return tool === 'arc_result' && place === 'result.data.agentId' ? 'dispatch' : null;
+}
+
+function misplacedReference({tool, input}: BatchStep, earlier: readonly BatchStep[]) {
+  let problem: {place: string; expected: string} | null = null;
+  mapStrings(input, (place, value) => {
+    if (problem || !isReference(value)) return value;
+    const kind = referenceAt(tool, place), prepared = preparedStep(value);
+    if (kind === 'revision') {
+      if (value !== REVISION_REFERENCE || !earlier.some(step => RECORD_STEPS.includes(step.tool))) {
+        problem = {place, expected: '$revision after an earlier record step'};
+      }
+    } else if (kind === 'dispatch') {
+      if (prepared === null || earlier[prepared]?.tool !== 'arc_prepare_dispatch') {
+        problem = {place, expected: '$dispatchId:<n> of an earlier arc_prepare_dispatch step'};
+      }
+    } else problem = {place, expected: 'a value without $revision or $dispatchId'};
+    return value;
+  });
+  return problem as {place: string; expected: string} | null;
+}
+
+const operationOf = (step: BatchStep | undefined) => step?.tool === 'arc_prepare' ? step.input.operation : undefined;
+
+function parseBatch(steps: unknown) {
+  const invalid = (field: string, expected: string) => ({invalidFields: [{field, problem: 'invalid_value', expected}]});
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > BATCH_MAX_STEPS) return invalid('steps', '1-10 steps');
+  const batch: BatchStep[] = [];
+  const requestIds = new Set<string>();
+  for (const [index, item] of steps.entries()) {
+    const field = `steps[${index}]`;
+    if (!isRecord(item)) return invalid(field, 'object');
+    if (Object.keys(item).some(key => !['tool', 'input', 'slug', 'view'].includes(key))) {
+      return invalid(field, 'tool, input and optional slug and view');
+    }
+    const {tool: name, input, slug, view} = item;
+    const tool = typeof name === 'string' && BATCH_TOOLS.includes(name) ? toolsByName.get(name) : undefined;
+    if (!tool) return invalid(field + '.tool', 'one of ' + BATCH_TOOLS.join(', '));
+    if (!isRecord(input)) return invalid(field + '.input', 'object');
+    if (tool.slug ? typeof slug !== 'string' : Object.hasOwn(item, 'slug')) {
+      return invalid(field + '.slug', tool.slug ? 'string' : 'only for arc_handoff_record_write');
+    }
+    if (Object.hasOwn(item, 'view') && !(tool.view && tool.view.includes(view as StatusView))) {
+      return invalid(field + '.view', 'summary or full, only for ' + REVISION_STEPS.join(', '));
+    }
+    const step: BatchStep = {
+      tool: tool.name, input,
+      ...(typeof slug === 'string' ? {slug} : {}), ...(view === undefined ? {} : {view: view as StatusView}),
+    };
+    const misplaced = misplacedReference(step, batch);
+    if (misplaced) return invalid(`${field}.input.${misplaced.place}`, misplaced.expected);
+    if (typeof input.requestId === 'string') {
+      if (requestIds.has(input.requestId)) return invalid(field + '.input.requestId', 'unique request ID');
+      requestIds.add(input.requestId);
+    }
+    if (step.tool === 'arc_observe') {
+      if (input.event !== 'started' && input.event !== 'completed') return invalid(field + '.input.event', 'started or completed');
+      if (Object.hasOwn(input, 'waitMs')) return invalid(field + '.input.waitMs', 'no waitMs');
+    }
+    if (step.tool === 'arc_pair_open' && batch.some(({tool}) => tool === 'arc_pair_open')) {
+      return invalid(field + '.tool', 'one arc_pair_open');
+    }
+    const operation = operationOf(step), operationField = field + '.input.operation';
+    const afterAccept = operationOf(batch[0]) === 'accept';
+    if (typeof operation === 'string' && EXTERNAL_OPERATIONS.includes(operation)) {
+      return invalid(operationField, 'no push, merge, deploy or publish');
+    }
+    if (operation === 'accept' && index > 0) return invalid(operationField, 'accept only as the first step');
+    if (afterAccept && operation !== 'commit') return invalid(field, 'only a commit prepare after accept');
+    if (operation === 'commit' && (index !== steps.length - 1 || index > 0 && !(index === 1 && afterAccept))) {
+      return invalid(operationField, 'commit as the last step, alone or right after accept');
+    }
+    batch.push(step);
+  }
+  return {steps: batch};
+}
+
+const filled = (value: unknown) => Array.isArray(value) ? value.length > 0 : isRecord(value) && Object.keys(value).length > 0;
+
+/** Whether the preparation returned something that belongs into the brief of this role. */
+function needsBriefInput(result: Record<string, unknown>) {
+  const {toolAccess, toolAccessDefault: preset, toolAccessSuggestion, uiSkills} = result;
+  return isRecord(toolAccess) && filled(toolAccess.conditions) || filled(toolAccessSuggestion) ||
+    isRecord(uiSkills) && (uiSkills.delivery !== 'none' && filled(uiSkills) || filled(uiSkills.warnings)) ||
+    isRecord(preset) && preset.applied === false && preset.reason !== 'explicit_request';
+}
+
+const startsPrepared = ({tool, input}: BatchStep, index: number) => {
+  const reference = `$dispatchId:${index}`;
+  if (tool === 'arc_run_dispatch') return input.dispatchId === reference;
+  return tool === 'arc_pair_open' && Array.isArray(input.members) &&
+    input.members.some(member => isRecord(member) && member.dispatchId === reference);
+};
+
 export function createToolHandler({
   readConfig, userHome, loadRuntime,
   readCore = readRuntimeCoreState, onCall = null,
-  observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS,
+  observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS, now = Date.now,
 }: ToolHandlerOptions) {
   const runtimeLoader: RuntimeLoader = loadRuntime ?? createRuntimeLoader({userHome});
   const guard = createCoreGuard({userHome, readCore, runtimeLoader});
@@ -724,11 +894,56 @@ export function createToolHandler({
     return cliResult(0, {view, items});
   }
 
-  async function execute(toolName: string, params: ToolParams) {
+  async function executeBatch(params: ToolParams): Promise<ReturnType<typeof toolResponse>> {
+    const startedAt = now(), limitMs = batchTimeLimitMs(params.platform);
+    const parsed = parseBatch(params.steps);
+    if ('invalidFields' in parsed) {
+      return cliResult(2, {
+        workflowId: params.workflow ?? null, decision: 'deny', reasonCode: 'invalid_request',
+        message: 'Invalid batch steps.', invalidFields: parsed.invalidFields,
+      });
+    }
+    const {steps} = parsed;
+    const done: Record<string, unknown>[] = [];
+    const finish = (exitCode: number, stopped: {index: number; reason: string; uncertain: boolean} | null) => cliResult(exitCode, {
+      decision: exitCode === 0 ? 'allow' : exitCode === 2 ? 'deny' : 'hold',
+      steps: done, stopped, notRun: steps.map((_step, index) => index).slice(done.length),
+    });
+    let revision: unknown;
+    const dispatchIds = new Map<number, unknown>();
+    for (const [index, {tool, input, ...options}] of steps.entries()) {
+      if (index > 0 && now() - startedAt > limitMs) return finish(3, {index, reason: 'time_limit', uncertain: false});
+      const resolved = mapStrings(input, (_place, value) => {
+        if (!isReference(value)) return value;
+        return value === REVISION_REFERENCE ? revision : dispatchIds.get(preparedStep(value)!);
+      }) as Record<string, unknown>;
+      const response = await execute(tool, {
+        platform: params.platform, cwd: params.cwd, workflow: params.workflow, input: resolved, ...options,
+      });
+      const payload = JSON.parse(response.content[0].text) as Record<string, unknown>;
+      done.push({index, tool, ...payload});
+      if (response.isError) return finish(1, {index, reason: 'server_error', uncertain: true});
+      const exitCode = payload.exitCode as number, result = payload.result as Record<string, unknown>;
+      if (exitCode !== 0 || result.decision !== 'allow') {
+        return finish(exitCode || 3, {index, reason: 'step_not_allowed', uncertain: exitCode === 1});
+      }
+      if (RECORD_STEPS.includes(tool)) revision = result.revision;
+      if (tool === 'arc_prepare_dispatch') {
+        dispatchIds.set(index, result.dispatchId);
+        if (needsBriefInput(result) && steps.slice(index + 1).some(step => startsPrepared(step, index))) {
+          return finish(3, {index: index + 1, reason: 'brief_input_required', uncertain: false});
+        }
+      }
+    }
+    return finish(0, null);
+  }
+
+  async function execute(toolName: string, params: ToolParams): Promise<ReturnType<typeof toolResponse>> {
     const configured = configuredPlatform(params.platform);
     if ('content' in configured) return configured;
     const {config} = configured;
     if (toolName === STATUS_BATCH_TOOL.name) return executeStatusBatch(params, config);
+    if (toolName === BATCH_TOOL.name) return executeBatch(params);
     const tool = toolsByName.get(toolName);
     if (!tool) throw new RangeError(`Unknown ARC MCP tool: ${toolName}`);
 
