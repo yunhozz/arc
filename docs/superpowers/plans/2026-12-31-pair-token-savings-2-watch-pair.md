@@ -292,7 +292,7 @@ K2는 두 정리 함수를 거치는 다른 출력과 import 규칙을 확인한
 
 **Spec과 AC:** 5.8절 "도구 줄"의 `arc_batch` 부분. S13
 
-- [ ] **1단계: 실패하는 테스트.** `tests/node/watch-normalize-claude.test.mjs`에 더한다. `tool`과 `claude`는 파일에 이미 있다.
+- [x] **1단계: 실패하는 테스트.** `tests/node/watch-normalize-claude.test.mjs`에 더한다. `tool`과 `claude`는 파일에 이미 있다.
 
 ```js
 const batch = steps => ({platform:'claude',cwd:'/w',workflow:'example',steps});
@@ -339,9 +339,9 @@ test('S13 an arc_batch line keeps the tool name in one word', () => {
 });
 ```
 
-- [ ] **2단계: 실패를 확인한다.** P2-T2-K1을 실행한다. 기대: 이름이 `S13`으로 시작하는 새 테스트 네 개만 실패한다.
+- [x] **2단계: 실패를 확인한다.** P2-T2-K1을 실행한다. 기대: 이름이 `S13`으로 시작하는 새 테스트 네 개만 실패한다.
 
-- [ ] **3단계: 구현.** `normalize-claude.mjs`에 아래 함수를 더한다. `arcMcpCallText`는 `params`를 만든 바로 뒤에 `toolName === 'arc_batch'`이면 `clipCodePoints(sanitizeText(arcBatchText(params)), 200).text`를 돌려준다. 기존 식별자 검사도 `identifier`를 쓰게 바꾼다.
+- [x] **3단계: 구현.** `normalize-claude.mjs`에 아래 함수를 더한다. `arcMcpCallText`는 `params`를 만든 바로 뒤에 `toolName === 'arc_batch'`이면 `clipCodePoints(sanitizeText(arcBatchText(params)), 200).text`를 돌려준다. 기존 식별자 검사도 `identifier`를 쓰게 바꾼다.
 
 ```js
 const identifier = value => string(value) && /^[A-Za-z0-9._:-]{1,64}$/.test(value);
@@ -363,7 +363,7 @@ function arcBatchText({steps}) {
     if (event.tool === 'arc' && /^batch(?: |$)/.test(event.text)) return sanitizeText(`arc_${event.text}`);
 ```
 
-- [ ] **4단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0.
+- [x] **4단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0.
 
 **완료 기준**
 
@@ -388,6 +388,8 @@ K2의 파일은 두 정규화 함수와 `renderJson`을 직접 import한다.
 **멈출 조건:** `normalize-codex.mjs`를 바꿔야만 통과하는 경우
 
 **Commit:** 수락한 뒤 Orchestrator가 `feat(watch): arc_batch의 단계 이름을 표시`로 만든다.
+
+**실행 결과:** 2026-12-31, 짝 `pair-c26fdd88d4fa`이 수정 없이 첫 검증에서 통과했다. K1 173개, K2 13개 통과(Windows 전용 1개 건너뜀), K3 종료 코드 0.
 
 ---
 

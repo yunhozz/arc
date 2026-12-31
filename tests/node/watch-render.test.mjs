@@ -561,3 +561,10 @@ test('renderJson never exposes line counts', () => {
     assert.equal(renderJson(counted(kind,['/a'],[{added:1,removed:2}])),renderJson(counted(kind,['/a'],undefined)));
   }
 });
+
+test('S13 an arc_batch line keeps the tool name in one word', () => {
+  const show = text => renderHuman({...event,kind:'tool',tool:'arc',text},options).slice(16);
+  assert.equal(show('batch record → prepare assign-agent · T1'),'TOOL     arc_batch record → prepare assign-agent · T1');
+  assert.equal(show('batch'),'TOOL     arc_batch');
+  assert.equal(show('status-batch · platform codex'),'TOOL     arc status-batch · platform codex');
+});

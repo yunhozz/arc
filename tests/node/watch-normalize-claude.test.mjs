@@ -597,3 +597,25 @@ test('very large differing edits stay bounded and large similar edits stay exact
   const next = lines('a');next[10]='x';next[40000]='y';
   assert.deepEqual(change('Edit',{old_string:lines('a').join('\n'),new_string:next.join('\n')}),edited([2,2]));
 });
+
+const batch = steps => ({platform:'claude',cwd:'/w',workflow:'example',steps});
+const STEPS = [
+  {tool:'arc_record',input:{requestId:'register-t1',expectedRevision:4,evidence:{note:'private'}}},
+  {tool:'arc_prepare',input:{requestId:'assign-t1',operation:'assign-agent',taskId:'T1',arguments:{secret:'private'}}},
+  {tool:'arc_prepare_dispatch',input:{role:'arc_implementer',taskId:'T2',brief:'private'}},
+];
+test('S13 arc_batch shows its step names and the first task', () => {
+  const text = 'arc_batch record → prepare assign-agent → prepare_dispatch · T1';
+  assert.equal(claude.arcMcpCallText('arc_batch',batch(STEPS)),text);
+  assert.deepEqual(tool('mcp__arc__arc_batch',batch(STEPS)),[{kind:'tool',tool:'arc',text:text.slice('arc_'.length)}]);
+  assert.equal(claude.arcMcpCallText('arc_batch',batch([{tool:'arc_observe',input:{event:'completed',dispatchId:'D1'}},
+    {tool:'arc_handoff_record_write',slug:'demo',input:{content:'private'}}])),'arc_batch observe completed → handoff_record_write');
+});
+test('S13 arc_batch omits invalid values and keeps the 200 code point limit', () => {
+  for (const steps of [undefined,'x',[null,{},{tool:7},{tool:'Bash'},{tool:'arc_bad name'}]])
+    assert.equal(claude.arcMcpCallText('arc_batch',batch(steps)),'arc_batch');
+  assert.equal(claude.arcMcpCallText('arc_batch',batch([{tool:'arc_prepare',input:{operation:'a b',taskId:'T 1'}}])),'arc_batch prepare');
+  const long = claude.arcMcpCallText('arc_batch',batch(Array(10).fill({tool:'arc_prepare',input:{operation:'x'.repeat(64)}})));
+  assert.equal([...long].length,200);
+  assert.ok(long.endsWith('…'));
+});

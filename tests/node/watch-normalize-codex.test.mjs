@@ -299,3 +299,9 @@ test('malformed, empty and repeated Codex changes carry no counts', () => {
   const twice = {path:'/a',type:'update',unified_diff:'@@ -1 +1 @@\n-a\n+b\n'};
   assert.deepEqual(item('FileChange',{changes:[twice,twice]}),[{kind:'file_change',paths:['/a']}]);
 });
+
+test('S13 Codex arc_batch calls show the same step names', () => {
+ const args={platform:'codex',cwd:'/w',workflow:'w',steps:[{tool:'arc_run_dispatch',input:{dispatchId:'D1'}},{tool:'arc_result',input:{taskId:'T1'}}]};
+ for (const value of [args,JSON.stringify(args)])
+  assert.deepEqual(item('McpToolCall',{server:'arc',tool:'arc_batch',arguments:value}),[{kind:'tool',tool:'arc',text:'batch run_dispatch → result · T1'}]);
+});
