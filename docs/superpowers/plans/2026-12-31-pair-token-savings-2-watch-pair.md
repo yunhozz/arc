@@ -654,7 +654,7 @@ K2의 파일은 `WATCH_KINDS`, `WATCH_LIMITS`, `renderHuman`이나 import 규칙
 
 **Spec과 AC:** 5.8절 "읽는 곳", "대상과 시간", "읽기 실패", 6.2절의 문서. S11, S12
 
-- [ ] **1단계: 실패하는 읽기 테스트.** `tests/node/watch-pair.test.mjs`에 더한다. 짝 자료는 runtime의 저장 함수로 임시 home에 만든다.
+- [x] **1단계: 실패하는 읽기 테스트.** `tests/node/watch-pair.test.mjs`에 더한다. 짝 자료는 runtime의 저장 함수로 임시 home에 만든다.
 
 ```js
 import fs from 'node:fs/promises';
@@ -798,7 +798,7 @@ test('a failing pair reader leaves other watch output alone', async t => {
 });
 ```
 
-- [ ] **2단계: 실패하는 `arc_watch_events` 테스트.** `tests/node/mcp-watch.test.mjs`의 `events equal arc watch --json events for the same fixture`에서 `setup` 바로 뒤에 아래를 더한다. fixture의 구성원 platform은 `codex`다.
+- [x] **2단계: 실패하는 `arc_watch_events` 테스트.** `tests/node/mcp-watch.test.mjs`의 `events equal arc watch --json events for the same fixture`에서 `setup` 바로 뒤에 아래를 더한다. fixture의 구성원 platform은 `codex`다.
 
 ```js
   await createPairRecord(s.h.userHome,pairRecord({createdAt:iso(TIME),updatedAt:iso(TIME),cwd:s.cwd,
@@ -807,9 +807,9 @@ test('a failing pair reader leaves other watch output alone', async t => {
 
 같은 테스트의 끝에 `assert.deepEqual(result.events.filter(event => event.kind === 'pair').map(event => event.pairEvent),['opened']);`를 더한다. import는 `lib/runtime/pair-store.mjs`의 `createPairRecord`와 `pair-fixtures.mjs`의 `pairRecord`다.
 
-- [ ] **3단계: 실패를 확인한다.** P2-T4-K1을 실행한다. 기대: `createPairIndex`가 없어 `watch-pair.test.mjs`가 실패하고, 고친 `mcp-watch` 테스트가 `pair` event가 없어 실패한다.
+- [x] **3단계: 실패를 확인한다.** P2-T4-K1을 실행한다. 기대: `createPairIndex`가 없어 `watch-pair.test.mjs`가 실패하고, 고친 `mcp-watch` 테스트가 `pair` event가 없어 실패한다.
 
-- [ ] **4단계: `lib/watch/pair.mjs`의 읽기.** 규칙은 아래와 같다.
+- [x] **4단계: `lib/watch/pair.mjs`의 읽기.** 규칙은 아래와 같다.
 
 | 항목 | 규칙 |
 |---|---|
@@ -851,7 +851,7 @@ state.record = record; state.fresh = false;
   - 끝난 상태: 이전도 끝난 상태면 없음, 아니면 `ended`
 - 폴더가 사라진 짝은 기억에서 지운다. `~/.arc/pairs`가 없으면 빈 결과를 돌려주고, 그 폴더의 다른 읽기 오류는 그대로 던진다.
 
-- [ ] **5단계: `lib/watch/watcher.mjs` 연결.** `start()`에서 `homes.user`가 있을 때만 index를 만든다. `discover`의 `dispatchEvents(...)` 바로 뒤에서 아래 함수를 부른다. `clean`에는 `if (e.lines) e.lines = e.lines.map(sanitizeMessage);`를 더한다.
+- [x] **5단계: `lib/watch/watcher.mjs` 연결.** `start()`에서 `homes.user`가 있을 때만 index를 만든다. `discover`의 `dispatchEvents(...)` 바로 뒤에서 아래 함수를 부른다. `clean`에는 `if (e.lines) e.lines = e.lines.map(sanitizeMessage);`를 더한다.
 
 ```js
   async function pairEvents(startup, out) {
@@ -869,7 +869,7 @@ state.record = record; state.fresh = false;
   }
 ```
 
-- [ ] **6단계: 운영 문서.** 두 문서의 `DISPATCH` 행 아래에 행을, 그 표 바로 뒤에 문단을 더한다.
+- [x] **6단계: 운영 문서.** 두 문서의 `DISPATCH` 행 아래에 행을, 그 표 바로 뒤에 문단을 더한다.
 
 `docs/harness-operation.md`:
 
@@ -895,7 +895,7 @@ PAIR 줄은 `~/.arc/pairs`의 짝 기록에서 읽습니다. 메시지에는 보
 역할이 쓴 `arc-pair-message` 블록과 relay의 차례 안내는 표시하지 않으며, 짝 token은 가립니다. 성공한 `pair_send`와 `pair_wait` 호출은 verbose에서만 보입니다.
 ```
 
-- [ ] **7단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0.
+- [x] **7단계: 통과를 확인한다.** MANIFEST를 실행한 뒤 필수 검사를 모두 실행한다. 기대: 모두 종료 코드 0.
 
 **완료 기준**
 
@@ -924,6 +924,8 @@ K2는 새 import, `createWatcher`를 쓰는 CLI, `watchSnapshot`을 쓰는 관�
 **멈출 조건:** 실제 `~/.arc`를 읽어야만 재현되는 실패, `pair-store.mts`의 형식을 바꿔야 하는 경우, import 규칙 테스트를 고쳐야 하는 경우
 
 **Commit:** 수락한 뒤 Orchestrator가 `feat(watch): 짝의 대화와 상태를 arc watch에 표시`로 만든다.
+
+**실행 결과:** 2026-12-31, 짝 `pair-3a1db94eeb2b`이 수정 없이 첫 검증에서 통과했다. K1 265개, K2 180개 통과(Windows 전용 1개 건너뜀), K3과 K4 종료 코드 0. Orchestrator의 요청으로 `pairStateEvent`의 줄을 `sanitizeText`로 정리하고 테스트 하나를 더했다.
 
 ---
 

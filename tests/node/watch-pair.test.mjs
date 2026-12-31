@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pairMessageEvent, pairStateEvent} from '../../lib/watch/pair.mjs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {makeHomes} from './fixtures/watch/homes.mjs';
+import {appendMessage, createPairRecord, pairDirectory, writePairRecord} from '../../lib/runtime/pair-store.mjs';
+import {createWatcher} from '../../lib/watch/watcher.mjs';
+import {createPairIndex, pairMessageEvent, pairStateEvent} from '../../lib/watch/pair.mjs';
 import {displayWidth, renderHuman, renderJson, tagColor} from '../../lib/watch/render.mjs';
 import {WATCH_KINDS} from '../../lib/watch/model.mjs';
 import {AT, PAIR_ID, SHA, member, pairRecord} from './pair-fixtures.mjs';
@@ -37,6 +42,13 @@ test('S11 screen 2: hold without a receiver, paused, resumed and escalated', () 
   assert.equal(show(pairStateEvent({...record,state:'paused',pauseReason:'environment_blocked'},'paused',AT)),`arc    PAIR     ${PAIR_ID} paused: environment_blocked`);
   assert.equal(show(pairStateEvent(record,'resumed',AT)),`arc    PAIR     ${PAIR_ID} resumed`);
   assert.equal(show(pairStateEvent({...record,state:'escalated',endReason:'execution_failed'},'ended',AT)),`arc    PAIR     ${PAIR_ID} ended: escalated (execution_failed)`);
+});
+
+test('state events keep a damaged record on one line', () => {
+  const record = claudePair({state:'paused',pauseReason:'blocked\nreason'});
+  const event = pairStateEvent(record,'paused',AT);
+  const expected = `${PAIR_ID} paused: blocked reason`;
+  assert.deepEqual([event.text,event.lines],[expected,[expected]]);
 });
 
 test('S11 questions, answers, submissions and escalations show their text', () => {
@@ -112,4 +124,137 @@ test('malformed pair body fields are skipped without losing valid text', () => {
   for (const kind of ['work_done','verdict','hold','escalate','question','answer','submitted']) {
     assert.doesNotThrow(() => sent(message(4,I,kind,{reason:[],needs:{},detail:1})));
   }
+});
+
+const START = Date.parse(AT), iso = ms => new Date(ms).toISOString();
+async function watched(t, {dependencies, ...options} = {}) {
+  const h = makeHomes(t), repo = path.join(h.root,'repo'), home = h.userHome;
+  await fs.mkdir(repo);
+  let clock = START + 1000;
+  const w = createWatcher({options:{platforms:['codex','claude'],tail:20,...options},homes:{user:home,codex:h.codexHome,claude:h.claudeHome},
+    scope:{kind:'dir',roots:[repo],excludedRoots:[],gitCommonDir:null},git:async () => null,now:() => clock,dependencies});
+  t.after(() => w.close());
+  const record = (over = {}) => claudePair({cwd:repo,target:{realpath:repo,gitCommonDir:path.join(repo,'.git'),head:'a'.repeat(40)},...over});
+  return {home,repo,w,record,
+    open:over => createPairRecord(home,record(over)),
+    save:over => writePairRecord(home,record(over),{generation:0,now:clock}),
+    send:(seq,from,kind,body,over) => appendMessage(home,message(seq,from,kind,body,{createdAt:iso(clock),...over})),
+    next:async (ms = 2000) => { clock += ms; return w.tick(); }};
+}
+const pairs = events => events.filter(event => event.kind === 'pair').map(event => event.pairEvent === 'message' ? event.seq : event.pairEvent);
+const warnings = events => events.filter(event => event.kind === 'notice' && /^pair /.test(event.text)).map(event => event.text);
+
+test('S11 a live pair shows its opening, messages and state changes once', async t => {
+  const s = await watched(t);
+  assert.deepEqual(pairs(await s.w.start()),[]);
+  await s.open();
+  await s.send(1,I,'work_done',work());
+  assert.deepEqual(pairs(await s.next()),['opened',1]);
+  assert.deepEqual(pairs(await s.next()),[]);
+  await s.save({state:'paused',pauseReason:'environment_blocked'});
+  assert.deepEqual(pairs(await s.next()),['paused']);
+  await s.save();
+  assert.deepEqual(pairs(await s.next()),['resumed']);
+  await s.send(2,T,'verdict',FAIL);
+  await s.save({state:'escalated',endReason:'execution_failed'});
+  const last = await s.next();
+  assert.deepEqual([...pairs(last)].sort(),[2,'ended']);
+  assert.ok(last.every(event => event.observedAt));
+  assert.deepEqual(pairs(await s.next()),[]);
+});
+
+test('state changes are compared with the last read state', async t => {
+  const s = await watched(t);
+  await s.open();
+  assert.deepEqual(pairs(await s.w.start()),['opened']);
+  await s.save({state:'paused',pauseReason:'requested'});
+  await s.save({state:'cancelled',endReason:'orchestrator'});
+  assert.deepEqual(pairs(await s.next()),['ended']);
+});
+
+test('S11 startup shows the last ten minutes inside the tail', async t => {
+  const old = {createdAt:iso(START - 1200000),updatedAt:iso(START - 1200000)};
+  for (const [tail,expected] of [[20,[2,3]],[1,[3]],[0,[]]]) {
+    const s = await watched(t,{tail});
+    await s.open(old);
+    await s.send(1,I,'work_done',work(),{createdAt:old.createdAt});
+    await s.send(2,T,'verdict',FAIL,{createdAt:iso(START - 1000)});
+    await s.send(3,I,'work_done',work(),{createdAt:iso(START)});
+    assert.deepEqual(pairs(await s.w.start()),expected,String(tail));
+    await s.send(4,T,'verdict',FAIL,{createdAt:iso(START + 2000)});
+    assert.deepEqual(pairs(await s.next()),[4],String(tail));
+  }
+});
+
+test('S11 only pairs of the scope and the chosen platforms appear', async t => {
+  const outside = await watched(t), other = path.join(outside.repo,'..','other');
+  await fs.mkdir(other);
+  await outside.open({target:{realpath:other,gitCommonDir:path.join(other,'.git'),head:'a'.repeat(40)}});
+  await fs.writeFile(path.join(pairDirectory(outside.home,PAIR_ID),'messages','1.json'),'{');
+  const events = await outside.w.start();
+  for (let i=0;i<4;i++) events.push(...await outside.next());
+  assert.deepEqual([pairs(events),warnings(events)],[[],[]]);
+  for (const [platforms,members,expected] of [[['codex'],undefined,[]],[['codex'],[member(I,{platform:'claude'}),member(T)],['opened',1]]]) {
+    const s = await watched(t,{platforms});
+    await s.open(members ? {members} : {});
+    await s.send(1,I,'work_done',work());
+    assert.deepEqual(pairs(await s.w.start()),expected);
+  }
+});
+
+test('S11 read failures follow the table and leave the rest visible', async t => {
+  for (const verbose of [false,true]) {
+    const s = await watched(t,{verbose}), root = path.join(s.home,'.arc','pairs'), raw = async (id,text) => {
+      await fs.mkdir(path.join(root,id,'messages'),{recursive:true});
+      if (text !== undefined) await fs.writeFile(path.join(root,id,'pair.json'),text);
+    };
+    await s.open();
+    await raw('pair-000000000001');
+    await raw('pair-000000000002',JSON.stringify({...s.record(),pairId:'pair-000000000002',version:2}));
+    await raw('pair-000000000003','{');
+    await fs.writeFile(path.join(pairDirectory(s.home,PAIR_ID),'messages','1.json'),'{');
+    await s.send(2,T,'verdict',FAIL);
+    const events = await s.w.start();
+    assert.deepEqual(pairs(events),['opened',2]);
+    for (let i=0;i<4;i++) events.push(...await s.next());
+    assert.deepEqual(warnings(events).sort(),[`pair message unreadable: ${PAIR_ID} message 1`,'pair record not supported: pair-000000000002',
+      ...(verbose ? ['pair record unreadable: pair-000000000003'] : [])].sort());
+  }
+});
+
+test('an old message read on a retry stays hidden', async t => {
+  const s = await watched(t), file = seq => path.join(pairDirectory(s.home,PAIR_ID),'messages',`${seq}.json`);
+  await s.open();
+  for (const seq of [1,2]) await fs.writeFile(file(seq),'{');
+  const events = await s.w.start();
+  await fs.writeFile(file(1),JSON.stringify(message(1,I,'work_done',work(),{createdAt:iso(START - 1200000)})));
+  await fs.writeFile(file(2),JSON.stringify(message(2,T,'verdict',FAIL)));
+  events.push(...await s.next(),...await s.next(),...await s.next());
+  assert.deepEqual([pairs(events),warnings(events)],[['opened',2],[]]);
+});
+
+test('a pair that joins the scope later starts with its recent events', async t => {
+  const s = await watched(t), index = createPairIndex({userHome:s.home});
+  await s.open();
+  const scan = joined => index.scan({now:START + 1000,history:true,inScope:() => joined,wants:() => true});
+  assert.deepEqual((await scan(false)).events,[]);
+  assert.deepEqual((await scan(true)).events.map(event => event.pairEvent),['opened']);
+});
+
+test('S12 hashes, agent IDs and other pair files never reach the output', async t => {
+  const s = await watched(t,{verbose:true}), dir = pairDirectory(s.home,PAIR_ID);
+  await s.open({members:[member(I,{platform:'claude',tokenHash:SHA('d'),agentId:'agent-private'}),member(T,{platform:'claude'})]});
+  for (const name of ['briefs/arc_implementer.md','control/c1.json','relay/heartbeat.json','seen/arc_tester.json']) await fs.writeFile(path.join(dir,name),'PRIVATE_FILE');
+  await s.send(1,I,'work_done',work());
+  const events = await s.w.start();
+  assert.deepEqual(pairs(events),['opened',1]);
+  assert.doesNotMatch(JSON.stringify(events) + events.map(renderJson).join(''),/agent-private|sha256:|PRIVATE_FILE/);
+});
+
+test('a failing pair reader leaves other watch output alone', async t => {
+  const createPairIndex = () => ({scan:async () => { throw Object.assign(Error('denied'),{code:'EACCES'}); }});
+  const s = await watched(t,{verbose:true,dependencies:{createPairIndex}}), events = await s.w.start();
+  events.push(...await s.next());
+  assert.ok(events.some(event => event.text === 'live'));
+  assert.deepEqual(warnings(events),['pair records unreadable (EACCES)']);
 });

@@ -8,6 +8,8 @@ import {fileURLToPath} from 'node:url';
 import {makeHomes} from './fixtures/watch/homes.mjs';
 import {followWatch, parseWatchArgs} from '../../lib/watch/index.mjs';
 import {resolveScope} from '../../lib/watch/scope.mjs';
+import {createPairRecord} from '../../lib/runtime/pair-store.mjs';
+import {pairRecord} from './pair-fixtures.mjs';
 
 const snapshotModule = await import('../../lib/watch/snapshot.mjs').catch(() => ({}));
 const apiModule = await import('../../lib/management/mcp-api.mjs').catch(() => ({}));
@@ -46,6 +48,8 @@ const threeMessages = [message('first', TIME), message('second', TIME + 1000), m
 
 test('events equal arc watch --json events for the same fixture', async t => {
   const s = setup(t, threeMessages);
+  await createPairRecord(s.h.userHome,pairRecord({createdAt:iso(TIME),updatedAt:iso(TIME),cwd:s.cwd,
+    target:{realpath:s.cwd,gitCommonDir:path.join(s.cwd,'.git'),head:'a'.repeat(40)}}));
   const result = await s.snapshot();
   assert.equal(result.schema, 1);
   assert.deepEqual(result.platforms, ['codex']);
@@ -70,6 +74,7 @@ test('events equal arc watch --json events for the same fixture', async t => {
   const [, ...lines] = output.text.trim().split('\n');
   assert.ok(result.events.length >= 3);
   assert.deepEqual(result.events, lines.map(line => JSON.parse(line)));
+  assert.deepEqual(result.events.filter(event => event.kind === 'pair').map(event => event.pairEvent),['opened']);
 });
 
 test('arc_watch_events tool response events equal arc watch --json events', async t => {
