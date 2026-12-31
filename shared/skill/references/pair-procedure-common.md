@@ -69,8 +69,10 @@ Wait as [platform support](pair-collaboration.md#pair-support) describes. `pair-
 
 <!-- pair-example: pair-status -->
 ```json
-{"pairIds": ["pair-0123456789ab"], "waitMs": 570000}
+{"pairIds": ["pair-0123456789ab"], "waitMs": 3900000}
 ```
+
+A `pair-status` wait of the CLI lasts at most 65 minutes, which covers the longest turn. A wait through MCP keeps the platform limit.
 
 The relay prepares and records the task's checks and resolves its findings on Orchestrator's behalf. In a final-stage pair, this includes the final recheck, the Reviewer's recheck and the staged check. DO NOT record those yourself, and DO NOT run, resume or complete a member dispatch directly: `run-dispatch`, `resume` and a native `completed` event are held with `pair_owns_dispatch`. A `cancel` of a member dispatch, or a `failed` or `cancelled` event for it, ends the pair as `cancelled` with `member_cancelled`.
 

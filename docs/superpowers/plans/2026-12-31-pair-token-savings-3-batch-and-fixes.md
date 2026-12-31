@@ -2001,14 +2001,14 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
 
 **Interfaces:** 없음.
 
-- [ ] **Step 1: 문장을 바꾼다.** 값과 설명만 바꾸는 문서 작업이라 새 실패 테스트를 두지 않는다. 예시는 `pair collaboration examples match the runtime checks`가 확인한다.
+- [x] **Step 1: 문장을 바꾼다.** 값과 설명만 바꾸는 문서 작업이라 새 실패 테스트를 두지 않는다. 예시는 `pair collaboration examples match the runtime checks`가 확인한다.
   - 예시: `{"pairIds": ["pair-0123456789ab"], "waitMs": 3900000}`. 바로 아래에 `A `pair-status` wait of the CLI lasts at most 65 minutes, which covers the longest turn. A wait through MCP keeps the platform limit.`를 더한다.
   - Claude 문서: `with `pairIds` and `waitMs: 570000` on stdin`을 `with `pairIds` and `waitMs: 3900000` on stdin`으로 바꾼다.
   - Claude 문서의 standalone 역할의 시작을 적은 항목: `` `pair-open`, or `attach` for an `on-demand` role, takes its `dispatchId` before the start``를 `` `pair-open`, or `attach` for an `on-demand` role without `prepare`, takes its `dispatchId` before the start``로 바꾼다.
   - 영어 운영 문서의 CLI 행 끝: `A `pair-status` wait can last up to 65 minutes.`
   - 한국어 운영 문서의 CLI 행 끝: `` `pair-status`는 최대 65분까지 기다릴 수 있습니다. ``
-- [ ] **Step 2: GEN의 3과 4, 통과 확인.**
-- [ ] **Step 3: 수락과 commit.** `docs(pair): 배경 기다림을 65분으로 안내`
+- [x] **Step 2: GEN의 3과 4, 통과 확인.**
+- [x] **Step 3: 수락과 commit.** `docs(pair): 배경 기다림을 65분으로 안내`
 
 **완료 기준**
 - P3-T11-C1(S7): 배경 명령과 예시의 값이 3,900,000이다. `pair_wait`와 MCP의 한도 설명은 그대로다.
@@ -2025,6 +2025,8 @@ For a role whose last turn ended on `end_turn`, read its messages and the text o
 **고정된 것:** 규칙 pin RP-570은 `observe`의 `waitMs` 문장이다. 그 문장은 바꾸지 않는다.
 
 **멈출 조건:** `observe`나 `pair_wait`의 문장까지 바꿔야 한다면 멈춘다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-06376f961a1f`이 수정 없이 첫 검증에서 통과했다. K1 76개, K2 180개, K4 46개 통과, K3 종료 코드 0. CLI는 3,900,000을 받고 3,900,001을 거절하며, MCP의 한도는 그대로다. rendering baseline은 차이가 없어 바꾸지 않았다.
 
 ---
 
