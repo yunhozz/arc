@@ -2630,6 +2630,28 @@ for(const moment of ['before','during'])test(`a file changed ${moment} its read 
   assert.deepEqual(await s.shown(),['EDIT     repo/a +1']);
 });
 
+for(const kind of ['link','pipe'])test(`a file replaced by a ${kind} after lstat is neither followed nor waited for`,
+  {skip:process.platform==='win32',timeout:10000},async t=>{
+  let pipe;
+  // Opening both ends releases a reader that waits, so a failure cannot hang the run.
+  t.after(()=>{if(pipe) fs.closeSync(fs.openSync(pipe,fs.constants.O_RDWR | fs.constants.O_NONBLOCK));});
+  const s=await lineSetup(t,{a:'1\n'}), open=fsp.open, a=s.at('a');
+  s.write('other','1\n2\n');
+  let opened;
+  const mock=t.mock.method(fsp,'open',function(file,...args){
+    if(file!==a) return open.call(this,file,...args);
+    mock.mock.restore();fs.unlinkSync(a);
+    if(kind==='link') fs.symlinkSync('other',a);
+    else {execFileSync('mkfifo',[a]);pipe=a;}
+    const result=open.call(this,file,...args);
+    opened=result.then(()=>'opened',error=>error.code);
+    return result;
+  });
+  s.write('a','1\n2\n');
+  assert.deepEqual(await s.shown(),['EDIT     repo/a']);
+  assert.equal(await opened,kind==='link'?'ELOOP':'opened');
+});
+
 test('a content change that keeps its size and time still renews the baseline',async t=>{
   const s=await lineSetup(t,{a:'1\n2\n'});
   fs.utimesSync(s.at('a'),1000,1000);assert.deepEqual(await s.shown(),['EDIT     repo/a']);
