@@ -17,6 +17,7 @@ import {
  pairDirectory,pairIdOfToken,pairOfDispatch,pairSlotHolds,prunePairs,readControlResult,readMessage,readPairRecord,readRelayHeartbeat,
  readSeen,validatePairRecord,writeBrief,writeControl,writePairRecord,type PairKind,type PairMember,type PairMessage,type PairRecord,type PairRound
 } from './pair-store.mjs';
+import {loadPairReferences} from './pair-reference.mjs';
 import {cancelRoleDispatch,leaseTargetPlatform,placeholderAgentId,resumeRoleDispatch,runBridgeDispatch} from './role-bridge.mjs';
 import {DEFAULT_POLICY,PAIR_CONTROL_ACK_MS,PAIR_EXTEND_MAX_MINUTES,PAIR_WAIT_GRACE_MS,SUPERVISOR_LOST_MS,type RoutingPolicy} from './role-dispatch-policy.mjs';
 import {listLeases,type Lease,NON_TERMINAL_STATES,readHostLimits,readRepositoryRecord,readWorktreeRecord,sameRepositoryLease} from './role-dispatch-store.mjs';
@@ -26,6 +27,8 @@ import {processAlive} from './role-supervisor.mjs';
 import {inspectPath,within,workflowStatePath} from './scope.mjs';
 import {fingerprintRequest} from './store.mjs';
 import {readContentFingerprint,readCooperativeChanges} from './verification.mjs';
+
+const PAIR_BRIEF_MAX_BYTES=196608;
 
 type Dict=Record<string,any>;
 type Request={context:RoutingContext;input:Dict};
@@ -386,6 +389,16 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
   const detail=taskPair?null:followUpProblem(state,task,input);
   if(detail)return reply('hold','records_required',{detail});
  }
+ // Read before the pair exists, so that a pair never opens without the rules of its bridge members.
+ const attachments=new Map<string,string>();
+ for(const [index,value] of (input.members as Dict[]).entries()){
+  if(value.route!=='bridge')continue;
+  const references=await loadPairReferences({hostHome:homes[host],role:value.role});
+  if(references===null)return unsupported('pair_reference_unavailable');
+  if(Buffer.byteLength(value.brief)+Buffer.byteLength(references)>PAIR_BRIEF_MAX_BYTES)
+   return invalid([problem(`members[${index}].brief`,'at most 196608 bytes together with the texts that ARC attaches')]);
+  attachments.set(value.role,references);
+ }
  let publishedId:string|undefined;
  const create=async()=>{
   const {pairs}=await listPairs(userHome);
@@ -475,7 +488,7 @@ export async function openPair({context,input}:Request,deps:PairDeps={}):Promise
    const lease=leadLease!,now=clock(deps)(),resumed=first.start==='resume';
    pair.turn={...pair.turn!,segment:lease.segment+Number(resumed),startedAt:at(now),deadlineAt:at(now+lease.timeoutMinutes*60000)};
    await writePairRecord(userHome,pair,{generation:0,now});
-   const brief=first.brief+'\n\n'+composeTurnBrief({pair,role:first.role,next:pair.turn.next,message:null});
+   const brief=first.brief+'\n\n'+composeTurnBrief({pair,role:first.role,next:pair.turn.next,message:null,references:attachments.get(first.role)});
    attemptedDispatch=first.dispatchId;
    const start=resumed?deps.resume??resumeRoleDispatch:deps.run??runBridgeDispatch;
    const result=await start({context,dispatchId:first.dispatchId,brief,pairId:pair.pairId,policy:deps.policy,hostOs:deps.hostOs});

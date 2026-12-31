@@ -121,6 +121,7 @@ function fakePorts({replies,over={},holdRequest}){
    }
    return decision;},
   prepareDispatch:async()=>{calls.push(['prepare-dispatch']);leases.set('test-1',{...leases.get('impl-1'),dispatchId:'test-1',state:'reserved',resultPath:null});return {decision:'allow',dispatchId:'test-1'};},
+  references:async role=>'REFERENCES '+role,
   runDispatch:async(id,brief)=>{briefs.push(brief);calls.push(['run',id]);Object.assign(leases.get(id),{state:'completed',resultPath:id+':0'});answer(id);return {decision:'allow'};},
   resumeDispatch:async(id,brief)=>{const lease=leases.get(id);calls.push(['resume',id]);resumed.push(brief);lease.segment++;lease.resultPath=`${id}:${lease.segment}`;answer(id);return {decision:'allow',segment:lease.segment};},
   cancelDispatch:async id=>{calls.push(['cancel',id]);return {decision:'allow'};},readLease:async id=>structuredClone(leases.get(id)??null),readResult:async file=>texts.get(file),...over};
@@ -137,6 +138,23 @@ async function relay(t,options,record={}){
  const run=(generation,extra={})=>claimGeneration(home,PAIR_ID,{generation,pid:generation,startTime:'s'},()=>false).then(()=>runPairRelay({userHome:home,pairId:PAIR_ID,generation,ports:fake.ports,...extra}));
  return {home,run,...fake};
 }
+
+test('the first brief of a bridge member carries the references and later turns do not',async t=>{
+ const f=await relay(t,{replies:failThenPass()});
+ assert.equal((await f.run(1)).state,'passed');
+ assert.match(f.briefs[0],/^Tester assignment brief\n\nARC pair turn\.[^\n]*\nREFERENCES arc_tester\n/);
+ assert.ok(f.resumed.length===2&&f.resumed.every(brief=>!brief.includes('REFERENCES')));
+});
+
+test('unreadable references stop the first delivery and a resume continues it',async t=>{
+ let text=null;const f=await relay(t,{replies:[done(1),judged(2,'pass')],over:{references:async()=>text}}),paused=await f.run(1);
+ assert.deepEqual([paused.pauseReason,paused.attention,paused.turn.segment],
+  ['environment_blocked',{code:'environment_blocked',role:T,detail:'pair_reference_unavailable'},null]);
+ assert.ok(!f.calls.some(([name])=>name==='run'));
+ text='REFERENCES';await writeControl(f.home,PAIR_ID,{requestId:'restored',action:'resume'});
+ assert.equal((await f.run(2)).state,'passed');
+ assert.equal(f.calls.filter(([name])=>name==='run').length,1);
+});
 
 test('failure, fix and pass finish without Orchestrator calls',async t=>{
  const f=await relay(t,{replies:failThenPass()}),pair=await f.run(1);

@@ -219,6 +219,7 @@ const requiredRuntimePaths = [
  'lib/runtime/cooperative-schema.mjs','lib/runtime/cooperative.mjs','lib/runtime/evaluate.mjs',
  'lib/runtime/external.mjs','lib/runtime/gate.mjs','lib/runtime/git-evidence.mjs',
  'lib/runtime/git-query.mjs','lib/runtime/identity.mjs','lib/runtime/local-cli.mjs','lib/runtime/operations.mjs',
+ 'lib/runtime/pair-reference.mjs',
  'lib/runtime/pair-relay.mjs',
  'lib/runtime/pair-service.mjs',
  'lib/runtime/pair-store.mjs',

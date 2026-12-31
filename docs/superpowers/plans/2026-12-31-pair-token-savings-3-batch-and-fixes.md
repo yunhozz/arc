@@ -1024,7 +1024,7 @@ function nativePrepareProblems(input:Dict):Problem[]{
 - Modify: `src/runtime/pair-relay.mts`(`RelayPorts`, `composeTurnBrief`, `localPorts`, `hand`), `src/runtime/pair-service.mts`(`openPair`)
 - Modify(module 목록): `src/runtime/bootstrap.mts:15`, `src/mcp/tools.mts:283`, `lib/installer/runtime-assets.mjs:30`
 - Test: `tests/node/pair-fixtures.mjs`, `tests/node/pair-relay.test.mjs`, `tests/node/pair-service.test.mjs`
-- Fixture: `tests/node/runtime-versions.test.mjs:11,25`, `tests/node/runtime-assets.test.mjs:12`, `tests/node/manifest.test.mjs:222`, `tests/node/fixtures/runtime-exports.json`, `tests/node/fixtures/installed-layout-golden.json`
+- Fixture: `tests/node/runtime-versions.test.mjs:11,25`, `tests/node/runtime-assets.test.mjs:12`, `tests/node/manifest.test.mjs:222`, `tests/node/runtime-ts-contract.test.mjs:10,12`, `tests/node/fixtures/runtime-exports.json`, `tests/node/fixtures/installed-layout-golden.json`
 - Generated: `MANIFEST.sha256`
 
 **Parallel:**
@@ -1040,7 +1040,7 @@ function nativePrepareProblems(input:Dict):Problem[]{
 - `RelayPorts.references(role: string): Promise<string|null>`
 - `composeTurnBrief({..., references?: string})`
 
-- [ ] **Step 1: 실패하는 테스트.** `pair-fixtures.mjs`에 fixture 문서를 두고, `openFixture`가 `f`를 만든 뒤 `await writePairReferences(f.claudeHome);`를 부른다.
+- [x] **Step 1: 실패하는 테스트.** `pair-fixtures.mjs`에 fixture 문서를 두고, `openFixture`가 `f`를 만든 뒤 `await writePairReferences(f.claudeHome);`를 부른다.
 
 ```js
 export const PAIR_REFERENCE_TEXT=['# Pair collaboration','','INTRO','','<a id="pair-roles"></a>','## Pair roles','','ROLE RULES','',
@@ -1156,8 +1156,8 @@ test('pair-open creates no pair when the references cannot be read or do not fit
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: `pair-reference.mjs`가 없어 새 테스트가 실패하고, 나머지는 `REFERENCES`가 없어 실패한다.
-- [ ] **Step 3: 구현.** `src/runtime/pair-reference.mts`:
+- [x] **Step 2: 실패 확인.** 기대: `pair-reference.mjs`가 없어 새 테스트가 실패하고, 나머지는 `REFERENCES`가 없어 실패한다.
+- [x] **Step 3: 구현.** `src/runtime/pair-reference.mts`:
 
 ```ts
 import {constants} from 'node:fs';
@@ -1261,7 +1261,7 @@ export async function loadPairReferences({hostHome,role}:{hostHome:string;role:s
  }
 ```
 
-- [ ] **Step 4: module 목록.** `bootstrap.mts`, `tools.mts`, `runtime-versions.test.mjs:25`에서는 `'pair-store.mjs', ` 바로 뒤에 `'pair-reference.mjs', `를 넣는다. 세 목록의 순서가 같아야 한다. `runtime-assets.mjs:30`, `runtime-assets.test.mjs:12`, `manifest.test.mjs:222`에서는 `'lib/runtime/pair-relay.mjs',` 앞에 `'lib/runtime/pair-reference.mjs',`를 넣는다. `runtime-exports.json`에는 `pair-relay.mjs` 앞에 아래를 넣는다.
+- [x] **Step 4: module 목록.** `bootstrap.mts`, `tools.mts`, `runtime-versions.test.mjs:25`에서는 `'pair-store.mjs', ` 바로 뒤에 `'pair-reference.mjs', `를 넣는다. 세 목록의 순서가 같아야 한다. `runtime-assets.mjs:30`, `runtime-assets.test.mjs:12`, `manifest.test.mjs:222`에서는 `'lib/runtime/pair-relay.mjs',` 앞에 `'lib/runtime/pair-reference.mjs',`를 넣는다. `runtime-ts-contract.test.mjs:10,12`의 모듈 수 `48`은 `49`로 바꾼다. `runtime-exports.json`에는 `pair-relay.mjs` 앞에 아래를 넣는다.
 
 ```json
     "pair-reference.mjs": {
@@ -1273,8 +1273,8 @@ export async function loadPairReferences({hostHome,role}:{hostHome:string;role:s
     },
 ```
 
-- [ ] **Step 5: GEN, 통과 확인.** 새 파일이 아직 Git에 없어서 생성이나 검사가 실패하면, 짝의 `stagingRequired`에 새 파일 두 개를 적는다.
-- [ ] **Step 6: 수락과 commit.** `feat(pair): bridge 구성원의 첫 brief에 짝 문서를 자동으로 붙임`
+- [x] **Step 5: GEN, 통과 확인.** 새 파일이 아직 Git에 없어서 생성이나 검사가 실패하면, 짝의 `stagingRequired`에 새 파일 두 개를 적는다.
+- [x] **Step 6: 수락과 commit.** `feat(pair): bridge 구성원의 첫 brief에 짝 문서를 자동으로 붙임`
 
 **완료 기준**
 - P3-T5-C1(S6): 구성원 brief를 넣는 차례에만 붙고, token 절차가 없으며, TDD는 Implementer에만 있다.
@@ -1290,9 +1290,11 @@ export async function loadPairReferences({hostHome,role}:{hostHome:string;role:s
 | T5-K3 | NODE-TEST `tests/node/mcp-tools.test.mjs tests/node/runtime-core.test.mjs tests/node/test-baselines.test.mjs` |
 | T5-K4 | BUILD-CHECK, MANIFEST-CHECK |
 
-**고정된 것:** Step 4의 여섯 목록, `runtime-exports.json`, golden, `baselineHash`, MANIFEST. `scripts/build-mcp.mjs:62`는 `src/runtime`의 `.mts`를 폴더에서 찾으므로 build 목록은 고치지 않는다.
+**고정된 것:** Step 4의 여섯 목록과 모듈 수, `runtime-exports.json`, golden, `baselineHash`, MANIFEST. `scripts/build-mcp.mjs:62`는 `src/runtime`의 `.mts`를 폴더에서 찾으므로 build 목록은 고치지 않는다.
 
 **멈출 조건:** 자체 `ports`를 만드는 다른 테스트가 `references`가 없어 실패하면, 그 테스트의 `ports`에만 더하고 목록을 보고한다. 제품 코드에서 선택 항목으로 바꾸지 않는다.
+
+**실행 결과:** 2027-01-01, 첫 짝 `pair-98512259a67d`은 모듈 수를 세는 테스트가 파일 목록에 없어 `scope_expansion`으로 끝났다. 계획을 고쳐 승인받은 뒤 짝 `pair-45eafc305057`이 이어받아 첫 검증에서 통과했다. K1 442개, K2 192개, K3 91개 통과, K4 종료 코드 0. `installed-layout-golden.json`은 바뀌지 않았다.
 
 ---
 
@@ -2108,3 +2110,4 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 | 날짜 | 변경 | 이유 |
 |---|---|---|
 | 2026-12-31 | P3-T9에 platform `coordination.md` 4개, 테스트 `a conditional section holds only its condition and links`, 기준 P3-T9-C4를 더함. spec 표기를 version 4로 고치고 C-1~C-3의 통과를 적음 | `Mixed routing`을 쓰지 않는 독자가 Gemini와 Grok의 host 제한과 옛 배정 기록의 위치를 건너뛰었다. 사용자가 같은 날 승인했다 |
+| 2027-01-01 | P3-T5에 `tests/node/runtime-ts-contract.test.mjs`를 더함(모듈 수 48 → 49) | 새 모듈을 세는 테스트가 파일 목록에서 빠져 있었다. 사용자가 같은 날 승인했다 |

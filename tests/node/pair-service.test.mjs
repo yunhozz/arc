@@ -13,6 +13,31 @@ import {AT, PAIR_ID, SHA, earlierLeases, member, openFixture, pairHome, pairReco
 const work={summary:'done',changedPaths:['src/a.mjs'],fixedFindingIds:[],focusedChecks:[],sectionsRead:[],stagingRequired:[]};
 const code=result=>result.error?.code??result.reasons?.[0]?.code;
 
+test('pair-open attaches the references to the first bridge brief',async t=>{
+ const fixture=await openFixture(t,{fixer:'codex'}),briefs=[];
+ const result=await openPair(fixture,{...fixture.deps,run:async({brief})=>{briefs.push(brief);return {decision:'allow'};}});
+ assert.equal(result.decision,'allow',JSON.stringify(result));
+ assert.match(briefs[0],/^Implement T1\.\n\nARC pair turn\.[^\n]*\n# /);
+ for(const text of ['ROLE RULES','MESSAGE RULES','BLOCK RULES','TDD RULES'])assert.ok(briefs[0].includes(text),text);
+ for(const text of ['TOKEN STEPS','NOT ATTACHED'])assert.ok(!briefs[0].includes(text),text);
+});
+
+test('pair-open creates no pair when the references cannot be read or do not fit',async t=>{
+ const attempt=async change=>{
+  const fixture=await openFixture(t,{fixer:'codex'}),{f,input,deps}=fixture;
+  await change({input,references:path.join(f.claudeHome,'skills/arc/references')});
+  const result=await openPair(fixture,{...deps,run:async()=>assert.fail('no turn may start')});
+  assert.deepEqual((await listPairs(f.userHome)).pairs,[]);
+  return result;
+ };
+ const missing=await attempt(({references})=>fs.rm(path.join(references,'pair-collaboration-common.md')));
+ assert.deepEqual([missing.decision,code(missing),missing.detail],['hold','pair_unavailable','pair_reference_unavailable']);
+ for(const index of [0,1]){
+  const large=await attempt(({input})=>{input.members[index].brief='x'.repeat(196608);});
+  assert.deepEqual([code(large),large.invalidFields[0].field],['invalid_request',`members[${index}].brief`]);
+ }
+});
+
 test('pair-open accepts the preparation of a native member only without UI work and tool access',async t=>{
  const prepare={mode:'task',allowedPaths:[],uiSurfaces:['none']};
  const open=async(change,options={})=>{

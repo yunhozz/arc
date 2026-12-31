@@ -326,6 +326,13 @@
       ],
       "standalone": "ok"
     },
+    "pair-reference.mjs": {
+      "exports": [
+        "loadPairReferences",
+        "referenceSection"
+      ],
+      "standalone": "ok"
+    },
     "pair-relay.mjs": {
       "exports": [
         "SEVERITIES",

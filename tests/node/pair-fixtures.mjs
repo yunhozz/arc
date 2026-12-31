@@ -6,6 +6,18 @@ import os from 'node:os';
 import path from 'node:path';
 import {removeTree} from './fixtures/remove-tree.mjs';
 
+export const PAIR_REFERENCE_TEXT=['# Pair collaboration','','INTRO','','<a id="pair-roles"></a>','## Pair roles','','ROLE RULES','',
+ '<a id="pair-support"></a>','## Support','','NOT ATTACHED','','<a id="pair-messages"></a>','## Pair messages','','MESSAGE RULES','',
+ '```text','## not a heading','```','','### Review messages','','REVIEW RULES','','<a id="pair-messages-token"></a>','### With a token','','TOKEN STEPS','',
+ '### Without a token','','BLOCK RULES','','<a id="pair-next"></a>','## Next','','NOT ATTACHED',''].join('\n');
+/** The installed references that a pair with a bridge member reads. */
+export async function writePairReferences(hostHome){
+ const root=path.join(hostHome,'skills/arc/references');
+ await fs.mkdir(path.join(root,'superpowers'),{recursive:true});
+ await fs.writeFile(path.join(root,'pair-collaboration-common.md'),PAIR_REFERENCE_TEXT);
+ await fs.writeFile(path.join(root,'superpowers/test-driven-development.md'),'# TDD\n\nTDD RULES\n');
+ return root;
+}
 export const PAIR_ID='pair-0123456789ab';
 export const SHA=letter=>'sha256:'+letter.repeat(64);
 export const AT='2026-12-29T00:00:00.000Z';
@@ -104,6 +116,7 @@ export async function openFixture(t,{fixer='claude',judge='codex',tester=judge,s
  const {readLease,writeLease}=await import('../../lib/runtime/role-dispatch-store.mjs');
  const drafting=scenario==='draft-questions',watching=scenario==='review-observation',reviewed=scenario==='review-fix'||scenario==='plan-omitted',followUp=scenario==='final-test-fix'||scenario==='review-fix';
  const f=await createRoutingFixture(t,{roles:drafting?{arc_planner:fixer,arc_scouter:judge,arc_architect:judge}:{arc_implementer:fixer,arc_tester:tester,...(reviewed||watching?{arc_reviewer:watching?fixer:judge}:{})},limits});
+ await writePairReferences(f.claudeHome);
  f.codex=await f.cli('codex');f.claude=await f.cli('claude');
  const context=f.context(),actor={id:'operator',role:'orchestrator'};
  const checks=['K1','K2'].map(id=>({id,descriptor:{...CHECK(id).descriptor,cwd:f.cwd}}));
