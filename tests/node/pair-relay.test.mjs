@@ -181,6 +181,26 @@ test('a silent native member pauses and a second wake ends the pair',async t=>{
  const ended=await woken.run(1);assert.deepEqual([ended.state,ended.endReason],['escalated','execution_failed']);
 });
 
+test('a contact shortly before the turn counts unless the role spoke or was attached again after it',async t=>{
+ const cases=[
+  ['one minute before the turn',{seen:-60000},'turn_overdue'],
+  ['six minutes before the turn',{seen:-360000},'native_absent'],
+  ['after its last message',{seen:-30000,sent:-60000},'turn_overdue'],
+  ['before its last message',{seen:-90000,sent:-60000},'native_absent'],
+  ['before a counted attach',{seen:-30000,absences:1},'execution_failed'],
+ ];
+ const start=Date.parse(AT),iso=ms=>new Date(start+ms).toISOString();
+ for(const [label,{seen,sent,absences=0},expected] of cases){
+  const members=[member(I,{route:'native',agentId:'a1',attached:iso(absences?0:-600000),absences}),member(T,{start:'on-demand',dispatchId:null})];
+  const f=await relay(t,{replies:[done(1)],over:{readLease:async()=>({route:'native',state:'running',nativeAgentId:'a1',updatedAt:AT,reasons:[]})}},
+   {members,turn:{...pairRecord().turn,seq:3,next:'fix',deadlineAt:iso(301000)}});
+  if(sent!==undefined)await appendMessage(f.home,{version:1,pairId:PAIR_ID,from:I,to:T,...done(1),bodySha256:SHA('b'),source:'pair-tool',createdAt:iso(sent)});
+  await markSeen(f.home,PAIR_ID,I,{seq:3,at:start+seen,waitingSince:null});
+  const pair=await f.run(1);
+  assert.equal(pair.pauseReason??pair.endReason,expected,label);
+ }
+});
+
 test('a malformed block is asked for once and then escalated',async t=>{
  const f=await relay(t,{replies:[{kind:'work_done',seq:1,body:{}},{kind:'work_done',seq:1,body:{}}]}),pair=await f.run(1);
  assert.deepEqual([pair.state,pair.endReason],['escalated','format_invalid']);assert.deepEqual(f.calls,[['resume','impl-1']]);

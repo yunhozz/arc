@@ -791,6 +791,15 @@ const ownIntents=(state:Dict,pair:PairRecord):Dict[]=>state.intents.filter((inte
  (intent.operation==='check' || (intent.operation==='review' && isFinalStage(pair))) && intent.requestId.startsWith(pair.pairId+':'));
 const prepared=(state:Dict,pair:PairRecord)=>ownIntents(state,pair).filter(intent=>intent.status==='prepared');
 
+/** When this role last sent a message of this pair, or null. */
+async function lastMessageAt(userHome:string,pair:PairRecord,role:string):Promise<number|null> {
+ for(let seq=pair.turn?.seq??0;seq>0;seq--){
+  const message=await readMessage(userHome,pair.pairId,seq);
+  if(message?.from===role)return Date.parse(message.createdAt);
+ }
+ return null;
+}
+
 /** The pair record owns the program counter. A delivery marker is persisted before a bridge call. */
 export async function runPairRelay({userHome,pairId,generation,mode='work',ports:provided,beforeStep}:{
  userHome:string;pairId:string;generation:number;mode?:'work'|'lost';ports?:RelayPorts;beforeStep?:(step:PairStep)=>void|Promise<void>
@@ -1458,7 +1467,10 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
   const seen=await readSeen(userHome,pairId,selected.role);
   // A resumed member completed its lease before the pair; only a later completion ends this turn.
   const completed=lease?.state==='completed' && (selected.start!=='resume' || Date.parse(lease.updatedAt)>contactStart);
-  if(completed || selected.endedAt || (ports.now()-contactStart>=PAIR_NATIVE_ABSENT_MS && (!seen || seen.at<contactStart))){
+  // A role that already waited when its turn opened has no later contact.
+  const accepted=Math.max(start-PAIR_NATIVE_ABSENT_MS,await lastMessageAt(userHome,pair,selected.role)??-Infinity,
+   selected.absences>=1?contactStart:-Infinity);
+  if(completed || selected.endedAt || (ports.now()-contactStart>=PAIR_NATIVE_ABSENT_MS && (!seen || seen.at<accepted))){
    if(selected.absences>=1)end('escalated','execution_failed',{code:'native_absent',role:selected.role});
    pause('native_absent',{code:'wake_member',role:selected.role});
   }

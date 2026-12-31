@@ -737,7 +737,7 @@ const exampleInput = json => JSON.parse(json.replaceAll(/"(dispatchId|agentId)":
 
 **Interfaces:** `lastMessageAt(userHome: string, pair: PairRecord, role: string): Promise<number|null>`(module 안에서만 쓴다. T6도 쓴다)
 
-- [ ] **Step 1: 실패하는 테스트.**
+- [x] **Step 1: 실패하는 테스트.**
 
 ```js
 test('a contact shortly before the turn counts unless the role spoke or was attached again after it',async t=>{
@@ -761,8 +761,8 @@ test('a contact shortly before the turn counts unless the role spoke or was atta
 });
 ```
 
-- [ ] **Step 2: 실패 확인.** 기대: `one minute before the turn`에서 `native_absent`가 나와 실패한다.
-- [ ] **Step 3: 구현.** `runPairRelay` 앞에 둔다.
+- [x] **Step 2: 실패 확인.** 기대: `one minute before the turn`에서 `native_absent`가 나와 실패한다.
+- [x] **Step 3: 구현.** `runPairRelay` 앞에 둔다.
 
 ```ts
 /** When this role last sent a message of this pair, or null. */
@@ -784,8 +784,8 @@ async function lastMessageAt(userHome:string,pair:PairRecord,role:string):Promis
   if(completed || selected.endedAt || (ports.now()-contactStart>=PAIR_NATIVE_ABSENT_MS && (!seen || seen.at<accepted))){
 ```
 
-- [ ] **Step 4: GEN, 통과 확인.** 기존 `a silent native member pauses and a second wake ends the pair`도 통과해야 한다.
-- [ ] **Step 5: 수락과 commit.** `fix(pair): 차례 직전에 기다리던 역할을 없는 역할로 보던 문제 수정`
+- [x] **Step 4: GEN, 통과 확인.** 기존 `a silent native member pauses and a second wake ends the pair`도 통과해야 한다.
+- [x] **Step 5: 수락과 commit.** `fix(pair): 차례 직전에 기다리던 역할을 없는 역할로 보던 문제 수정`
 
 **완료 기준**
 - P3-T3-C1(S8): 차례 1분 전의 접촉은 인정하고, 6분 전과 마지막 메시지 전의 접촉은 인정하지 않는다.
@@ -802,6 +802,8 @@ async function lastMessageAt(userHome:string,pair:PairRecord,role:string):Promis
 **고정된 것:** `baselineHash`, MANIFEST. export는 바뀌지 않는다.
 
 **멈출 조건:** 기존 부재 테스트가 실패하면, 새 하한 때문인지 확인하고 알린다. 기존 기대값을 임의로 바꾸지 않는다.
+
+**실행 결과:** 2027-01-01, 짝 `pair-fb03d078047f`이 수정 없이 첫 검증에서 통과했다. K1 430개, K2 191개 통과, K3 종료 코드 0.
 
 ---
 
