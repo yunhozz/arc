@@ -168,11 +168,11 @@ export function staleReservedLease(lease:Lease, now:number, staleMs:number) {
 }
 
 /** The caller holds the routing lock. Read the complete store before changing any lease. */
-export async function autoCancelStaleReserved(codexHome:string, {now, staleMs, runtimePlatforms, beforeCancel = null}:{now:number;staleMs:number;runtimePlatforms?:RegistryContext['runtimePlatforms'];beforeCancel?:((lease:Lease)=>unknown)|null}) {
+export async function autoCancelStaleReserved(codexHome:string, {now, staleMs, runtimePlatforms, beforeCancel = null, keep}:{now:number;staleMs:number;runtimePlatforms?:RegistryContext['runtimePlatforms'];beforeCancel?:((lease:Lease)=>unknown)|null;keep?:ReadonlySet<string>}) {
   const cancelled:Dict[] = [], failed:string[] = [];
   const leases = await listLeases(codexHome, {runtimePlatforms});
   for (const candidate of leases) {
-    if (!staleReservedLease(candidate, now, staleMs)) continue;
+    if (keep?.has(candidate.dispatchId) || !staleReservedLease(candidate, now, staleMs)) continue;
     const {dispatchId} = candidate;
     try {
       const lease = await readLease(codexHome, dispatchId, {runtimePlatforms});

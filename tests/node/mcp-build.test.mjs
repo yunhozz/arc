@@ -82,6 +82,7 @@ test('build.mjs --check passes after build and fails after a source edit', t => 
 
   const built = run();
   assert.equal(built.status, 0, built.stderr);
+  for (const name of ['server.mjs', 'pair-server.mjs']) assert.ok(fs.existsSync(path.join(root, 'lib/mcp', name)), name);
   const checked = run('--check');
   assert.equal(checked.status, 0, checked.stderr);
   fs.appendFileSync(path.join(root, 'src/runtime/scope.mts'), '\n// drift\n');

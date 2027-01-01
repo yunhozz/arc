@@ -263,6 +263,12 @@ function claudeSettingsFor(base:Dict, toolContext:ToolContext|null, hostOs:strin
   return {permissions, sandbox, env};
 }
 
+export const PAIR_TOOL_NAMES:readonly string[] = Object.freeze(['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+
+export function bridgeTools(tools:string[]):string[] {
+  return tools.filter(tool => !PAIR_TOOL_NAMES.includes(tool));
+}
+
 /** Appended to the profile instructions of a win32 Claude writer (spec 4.6). `<S>` is the scratch folder of the dispatch. */
 export const WINDOWS_COMMAND_TOOL_GUIDANCE = [
   '# Windows command tool',
@@ -281,6 +287,26 @@ export const withoutBash = (tools:string[]) => tools.filter(tool => tool !== 'Ba
 // Claude Code 2.1.358 reads `[…]` in a rule path as a character class, also across folders, so the rule misses the folder. `*` and `?` are
 // wildcards. `{` and `}` were literal there, but other glob forms expand them. Parentheses, inner spaces and `!` are safe. The CLI itself refuses paths with `~1`.
 const RULE_PATTERN = /[[\]{}*?]/;
+
+/** The pair diffs of this repository, when a Claude Reviewer cannot reach them from its worktree. Null when nothing has to be opened. */
+export function claudeReviewFolder({platform, role, worktree, gitCommonDir}:{platform:string;role:string;worktree:string;gitCommonDir?:string}):string|null {
+  if (platform !== 'claude' || role !== 'arc_reviewer' || !gitCommonDir) return null;
+  const folder = path.join(gitCommonDir, 'arc', 'review'), relative = path.relative(worktree, folder);
+  const outside = relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative);
+  return outside && !RULE_PATTERN.test(folder) ? folder : null;
+}
+
+/** Null when a rule could not name the folder exactly. A link in the path gets a second rule for the real folder. */
+function claudeReviewAccess(folder:string, realpath:(name:string) => string, hostOs:NodeJS.Platform) {
+  let real = folder;
+  try { real = realpath(folder); } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return null;
+  }
+  const names = [...new Set([folder, real])];
+  if (names.some(name => RULE_PATTERN.test(name) || hostOs === 'win32' && !/^[A-Za-z]:[\\/]/.test(name))) return null;
+  const rules = names.map(name => claudeReadRule(name, 'dir', hostOs));
+  return {permissions: {allow: [rules[0]], deny: rules.map(rule => rule.replace(/^Read/, 'Edit'))}};
+}
 
 /**
  * `--restricted` keeps the file tools inside the worktree, so a win32 writer reads the ARC references through `--add-dir`.
@@ -307,28 +333,35 @@ function buildWindowsClaudeWriterArgs({profile, permissionMode, scratch, mcpConf
   const settings = {permissions: {allow: references.allow, deny: ['Edit(./.git/**)', 'Edit(./.codex/**)', ...references.deny]}};
   // `--add-dir` takes several values: another option must follow it.
   return ['-p', '--restricted', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
-    '--append-system-prompt', `${requireText(profile.instructions, 'instructions')}\n\n${guidance}`, '--tools', withoutBash(profile.tools).join(','), '--permission-mode', permissionMode,
+    '--append-system-prompt', `${requireText(profile.instructions, 'instructions')}\n\n${guidance}`, '--tools', withoutBash(bridgeTools(profile.tools)).join(','), '--permission-mode', permissionMode,
     '--allowedTools', COMMAND_TOOL_NAME, ...references.args, '--settings', JSON.stringify(settings), '--strict-mcp-config', '--mcp-config', config,
     ...(sessionId !== null ? ['--resume', requireText(sessionId, 'sessionId')] : [])];
 }
 
-export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null, realpath = realpathSync.native}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null;realpath?:(name:string) => string}) {
+export function buildClaudeArgs({role, profile, sessionId = null, policy = DEFAULT_POLICY, toolContext = null, hostOs = process.platform, mcpConfigPath = null, claudeHome = null, realpath = realpathSync.native, reviewDir = null}:{role:string;profile?:Dict|null;sessionId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;hostOs?:NodeJS.Platform;mcpConfigPath?:string|null;claudeHome?:string|null;realpath?:(name:string) => string;reviewDir?:string|null}) {
   const permissions = permissionsFor('claude', role);
-  if (!Array.isArray(profile?.tools) || profile.tools.length === 0) throw Error('Claude profile tools are required');
+  if (!Array.isArray(profile?.tools)) throw Error('Claude profile tools are required');
+  const tools = bridgeTools(profile.tools);
+  if (tools.length === 0) throw Error('Claude profile tools are required');
   // Throws for a writer whose tool access the command tool cannot confine, also without a tool context.
   if (windowsSandboxRequest({platform: 'claude', role, grants: toolContext?.grants ?? null, hostOs})) {
     return buildWindowsClaudeWriterArgs({profile, permissionMode: permissions.permissionMode, scratch: toolContext!.scratch, mcpConfigPath, claudeHome, sessionId, realpath});
   }
   const args = ['-p', '--safe-mode', '--output-format', 'stream-json', '--verbose', '--model', requireText(profile.model, 'model'), '--effort', requireText(profile.effort, 'effort'),
-    '--append-system-prompt', requireText(profile.instructions, 'instructions'), '--tools', profile.tools.join(','), '--permission-mode', permissions.permissionMode];
+    '--append-system-prompt', requireText(profile.instructions, 'instructions'), '--tools', tools.join(','), '--permission-mode', permissions.permissionMode];
   if (permissions.allowedTools) {
-    if (!permissions.allowedTools.every((tool:string) => profile.tools.includes(tool))) throw Error('Claude allowedTools must be listed in profile tools');
+    if (!permissions.allowedTools.every((tool:string) => tools.includes(tool))) throw Error('Claude allowedTools must be listed in profile tools');
     args.push('--allowedTools', permissions.allowedTools.join(','));
   }
   if (permissions.sandbox) {
     const settings = effectiveClaudeSandboxSettings(policy);
     if (settings === null) throw Error('Claude sandbox settings are not available for this role');
     args.push('--settings', JSON.stringify(claudeSettingsFor(settings, toolContext, hostOs)));
+  }
+  if (reviewDir !== null) {
+    const review = claudeReviewAccess(reviewDir, realpath, hostOs);
+    // `--add-dir` takes several values: another option must follow it.
+    if (review !== null) args.push('--add-dir', reviewDir, '--settings', JSON.stringify(review));
   }
   args.push('--strict-mcp-config');
   if (sessionId !== null) args.push('--resume', requireText(sessionId, 'sessionId'));
@@ -449,7 +482,7 @@ const CODEX_SANDBOX_NEUTRALIZE_ARGS = [
   '-c', 'sandbox_workspace_write.writable_roots=[]', '-c', 'sandbox_workspace_write.network_access=false',
 ];
 
-export function codexConfigHasArcMcpServer(text:string) {
+export function codexConfigHasMcpServer(text:string, name:'arc'|'arc-pair'):boolean {
   // Consume quoted tokens before comments, as in tool-access.mjs. Keep only the two
   // relevant quoted key spellings and mask every other string as one opaque token.
   const syntax = text.replace(/("""(?:\\[\s\S]|"{1,2}(?!")|[^"\\])*"{3,5}|'''(?:'{1,2}(?!')|[^'])*'{3,5}|"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*')|#[^\r\n]*/g, (_match:string, quoted:string|undefined) => {
@@ -462,9 +495,13 @@ export function codexConfigHasArcMcpServer(text:string) {
         return codePoint <= 0x7f ? String.fromCharCode(codePoint) : escape;
       });
     }
-    return key === 'mcp_servers' || key === 'arc' ? key : '\0';
+    return key === 'mcp_servers' || key === name ? key : '\0';
   });
 
+  const serverTable = new RegExp(String.raw`^\[[ \t]*mcp_servers[ \t]*\.[ \t]*${name}[ \t]*(?:\.|\]$)`);
+  const rootServerKey = new RegExp(String.raw`^mcp_servers[ \t]*\.[ \t]*${name}[ \t]*[.=]`);
+  const serverKey = new RegExp(String.raw`^${name}[ \t]*[.=]`);
+  const inlineServerKey = new RegExp(String.raw`^${name}[ \t]*(?:[.=]|$)`);
   let atRoot = true;
   let inMcpServers = false;
   let inServersInline = false;
@@ -474,13 +511,13 @@ export function codexConfigHasArcMcpServer(text:string) {
     const line = rawLine.trim();
     if (valueDepth === 0) {
       if (line.startsWith('[')) {
-        if (/^\[[ \t]*mcp_servers[ \t]*\.[ \t]*arc[ \t]*(?:\.|\]$)/.test(line)) return true;
+        if (serverTable.test(line)) return true;
         atRoot = false;
         inMcpServers = /^\[[ \t]*mcp_servers[ \t]*\]$/.test(line);
         continue;
       }
-      if (atRoot && /^mcp_servers[ \t]*\.[ \t]*arc[ \t]*[.=]/.test(line)) return true;
-      if (inMcpServers && /^arc[ \t]*[.=]/.test(line)) return true;
+      if (atRoot && rootServerKey.test(line)) return true;
+      if (inMcpServers && serverKey.test(line)) return true;
       inServersInline = atRoot && /^mcp_servers[ \t]*=[ \t]*\{/.test(line);
     }
     // Nested arrays and inline tables can span lines with bracketed values.
@@ -489,14 +526,18 @@ export function codexConfigHasArcMcpServer(text:string) {
       else if (token === ']' || token === '}') valueDepth--;
       // The keys of the root servers inline table follow its brace or a comma at the first depth.
       // Codex also accepts a line break between such a key and its equals sign.
-      else if (inServersInline && valueDepth === 1 && (previous === '{' || previous === ',') && /^arc[ \t]*(?:[.=]|$)/.test(token)) return true;
+      else if (inServersInline && valueDepth === 1 && (previous === '{' || previous === ',') && inlineServerKey.test(token)) return true;
       previous = token;
     }
   }
   return false;
 }
 
-export function buildCodexArgs({role, profile, worktree, resultPath, threadId = null, policy = DEFAULT_POLICY, toolContext = null, arcMcpRegistered = false, hostOs = process.platform, denied = [], profileId = null}:{role:string;profile?:Dict|null;worktree:string;resultPath:string;threadId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;arcMcpRegistered?:boolean;hostOs?:NodeJS.Platform;denied?:readonly string[];profileId?:string|null},
+export function codexConfigHasArcMcpServer(text:string):boolean {
+  return codexConfigHasMcpServer(text, 'arc');
+}
+
+export function buildCodexArgs({role, profile, worktree, resultPath, threadId = null, policy = DEFAULT_POLICY, toolContext = null, arcMcpRegistered = false, arcPairMcpRegistered = false, hostOs = process.platform, denied = [], profileId = null}:{role:string;profile?:Dict|null;worktree:string;resultPath:string;threadId?:string|null;policy?:RoutingPolicy;toolContext?:ToolContext|null;arcMcpRegistered?:boolean;arcPairMcpRegistered?:boolean;hostOs?:NodeJS.Platform;denied?:readonly string[];profileId?:string|null},
   {toolPaths = TOOL_PATHS}:{toolPaths?:Readonly<Record<string,string>>} = {}) {
   void policy;
   const permissions = permissionsFor('codex', role);
@@ -519,6 +560,7 @@ export function buildCodexArgs({role, profile, worktree, resultPath, threadId = 
     '-c', `developer_instructions=${JSON.stringify(requireText(profile!.instructions, 'instructions'))}`);
   settings.push(...sandboxSettings);
   if (arcMcpRegistered === true) settings.push('-c', 'mcp_servers.arc.enabled=false');
+  if (arcPairMcpRegistered === true) settings.push('-c', 'mcp_servers.arc-pair.enabled=false');
   settings.push('-c', 'approval_policy="never"');
   for (const [key, value] of writerContext?.env ?? []) {
     settings.push('-c', `shell_environment_policy.set.${key}=${JSON.stringify(value)}`);

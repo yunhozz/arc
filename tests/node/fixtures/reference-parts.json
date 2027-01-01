@@ -1,0 +1,86 @@
+{
+  "pair-collaboration": [
+    {
+      "file": "pair-collaboration-common.md",
+      "readWhen": "any pair is used"
+    },
+    {
+      "file": "pair-procedure-common.md",
+      "readWhen": "Orchestrator is about to open a pair"
+    },
+    {
+      "file": "pair-trouble-common.md",
+      "readWhen": "a pair pauses, raises an `attention` or must be cancelled, its relay stops, a call returns `relay_busy`, or a native role ends without a message"
+    },
+    {
+      "file": "pair-final-stage-common.md",
+      "readWhen": "the pair is `final-test-fix` or `review-fix`"
+    },
+    {
+      "file": "pair-without-plan-common.md",
+      "readWhen": "the pair is for work without a plan"
+    },
+    {
+      "file": "pair-questions-common.md",
+      "readWhen": "the pair is `draft-questions` or `review-observation`"
+    },
+    {
+      "file": "pair-observation-common.md",
+      "readWhen": "the pair is `review-observation`"
+    },
+    {
+      "file": "pair-standalone-common.md",
+      "readWhen": "the pair runs in standalone mode"
+    }
+  ],
+  "coordination": [
+    {
+      "file": "coordination-common.md",
+      "readWhen": "the first role assignment is next"
+    },
+    {
+      "file": "coordination-management-common.md",
+      "readWhen": "a management or observation tool is about to be used"
+    },
+    {
+      "file": "coordination-dispatch-common.md",
+      "readWhen": "`Mixed routing` is active"
+    },
+    {
+      "file": "coordination-bridge-common.md",
+      "readWhen": "any role runs as a bridge"
+    },
+    {
+      "file": "coordination-bridge-access-common.md",
+      "readWhen": "a bridge Implementer or Tester is about to be prepared"
+    },
+    {
+      "file": "coordination-other-platforms-common.md",
+      "readWhen": "the host or a role uses Gemini or Grok"
+    }
+  ],
+  "handoff": [
+    {
+      "file": "handoff-common.md",
+      "readWhen": "an Implementer start or restart, or the first direct edit, is next"
+    },
+    {
+      "file": "handoff-direct-common.md",
+      "readWhen": "a direct edit, the Small level or a plan omission is being judged"
+    },
+    {
+      "file": "handoff-records-common.md",
+      "readWhen": "plan work uses cooperative records"
+    },
+    {
+      "file": "handoff-revision-common.md",
+      "readWhen": "an approved plan is revised, an assignment is ended or discarded, or a version transition is needed"
+    }
+  ],
+  "cooperative-cli": [
+    {
+      "file": "cooperative-cli-revision.md",
+      "readWhen": "an approved plan is revised, an assignment is ended or discarded, or a version transition is needed"
+    }
+  ]
+}

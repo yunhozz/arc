@@ -7,8 +7,11 @@ import path from 'node:path';
 import {DEFAULT_POLICY, HOST_SANDBOX_GATES, reason, profileName, bridgeGateReasons, environmentReasons, capabilityReasons} from './role-dispatch-policy.mjs';
 import {displayRoutingRole} from './role-routing-config.mjs';
 import {readLease, writeLease, listLeases, readHostLimits, NON_TERMINAL_STATES, readHeartbeat, requestCancel, clearCancel, TERMINAL_STATES, validateLease, readWorktreeRecord, writeWorktreeRecord, removeWorktreeRecord, worktreeWriters, autoCancelStaleReserved, autoCancelFields, blockingDispatchesOf, readRepositoryRecord, sameRepositoryLease} from './role-dispatch-store.mjs';
+import {isLivePair, listPairs, pairOfDispatch, pairSlotHolds} from './pair-store.mjs';
+import type {PairRecord} from './pair-store.mjs';
 import {pathsOverlap} from './role-observe.mjs';
-import {platformSandboxHold} from './role-bridge-args.mjs';
+import {claudeReviewFolder, platformSandboxHold} from './role-bridge-args.mjs';
+import {inspectPath} from './scope.mjs';
 import {withRoutingLock, readActivation, readRevision, authenticate, resolveRuntimeHomes, locateAnchorHome, probeHomeWritable, compactInvalidFields, isFinalTesterLease, finalTesterResumeHolds, windowsSandboxFailure} from './role-routing.mjs';
 import {SUPERVISOR_IMPLEMENTATIONS, startSupervisor, processAlive, processStartTime, resolveWorktree, artifactDirectory, segmentDirectory, buildBridgeInvocation, reapRecordedDescendants, reapRecordedHostServices, terminateRecordedJob, readJobRecord} from './role-supervisor.mjs';
 import {stopNativeHostServices} from './native-host-service.mjs';
@@ -24,6 +27,16 @@ type Dict=Record<string,any>;
 type BridgeError=RoutingError&{reasonCode?:string};
 type BridgeTarget=WorktreeTarget&{realpath:string;gitCommonDir:string;gitDir:string};
 type ObserveToolContext=Parameters<typeof buildBridgeInvocation>[0]['observeToolContext'];
+
+/** The arguments may not depend on whether an earlier pair made the folder, so it exists before they are built. */
+async function prepareReviewFolder(options:Parameters<typeof claudeReviewFolder>[0]){
+ const folder=claudeReviewFolder(options);
+ if(folder===null)return;
+ if(process.platform==='win32')await mkdirPrivate(folder,{recursive:true});
+ else await fsp.mkdir(folder,{recursive:true,mode:0o700});
+ await inspectPath(folder,{directory:true});
+ if(process.platform!=='win32')await fsp.chmod(folder,0o700);
+}
 
 export const heldRoutingResult=(code:string,releaseCondition:string)=>({decision:'hold',routeStatus:'held',supportStatus:'unverified',route:null,executionEnvironment:null,hostPlatform:null,role:null,requested:null,authentication:null,reasons:[{code,releaseCondition}]});
 
@@ -79,7 +92,7 @@ async function unrecordedStart({context,dispatchId,supervisor,restore,restoredLa
  return {...blank(context,dispatchId,'hold','dispatch_start_unrecorded'),startCleanup:{supervisor:supervisorCleanup,worktreeRecord}};
 }
 
-async function overlapHold({anchorHome,lease,worktree,runtimePlatforms}:{anchorHome:string;lease:Lease;worktree:string;runtimePlatforms:PlatformRegistry}){
+async function overlapHold({anchorHome,lease,worktree,runtimePlatforms,pairs,pairId}:{anchorHome:string;lease:Lease;worktree:string;runtimePlatforms:PlatformRegistry;pairs:PairRecord[];pairId?:string}){
  const leases=await listLeases(anchorHome,{runtimePlatforms});
  const records=new Map();
  for(const item of leases){
@@ -88,17 +101,18 @@ async function overlapHold({anchorHome,lease,worktree,runtimePlatforms}:{anchorH
   }
  }
  const owners=worktreeWriters({leases,records,dispatchId:lease.dispatchId,worktree,terminalSinceMs:null});
- return owners.some(owner=>pathsOverlap(owner.allowedPaths,lease.allowedPaths));
+ return owners.some(owner=>pathsOverlap(owner.allowedPaths,lease.allowedPaths))||
+  pairs.some(pair=>pair.pairId!==pairId&&isLivePair(pair)&&pair.target.realpath===worktree&&pathsOverlap(pair.allowedPaths,lease.allowedPaths));
 }
 
-async function finalTesterHolds({anchorHome,leases,lease,repository}:{anchorHome:string;leases:Lease[];lease:Lease;repository:string|null}){
+async function finalTesterHolds({anchorHome,leases,lease,repository,pairs,pairId}:{anchorHome:string;leases:Lease[];lease:Lease;repository:string|null;pairs:PairRecord[];pairId?:string}){
  const workflowId=lease.workflowId,workflowLeases=[];
  for(const item of leases){
   if(item.workflowId!==workflowId)continue;
   const record=await readRepositoryRecord(anchorHome,item.dispatchId);
   if(sameRepositoryLease({lease:item,record,repository}))workflowLeases.push(item);
  }
- return finalTesterResumeHolds({leases:workflowLeases,workflowId,lease});
+ return finalTesterResumeHolds({leases:workflowLeases,workflowId,lease,pairs:pairs.filter(pair=>pair.target.gitCommonDir===repository),pairId});
 }
 
 async function bridgeUiBrief({lease, context, hostHome, brief, directory, mode, policy}: {
@@ -120,7 +134,7 @@ async function bridgeUiBrief({lease, context, hostHome, brief, directory, mode, 
 }
 
 /** Starts the detached supervisor for a reserved bridge lease; the supervisor, not this function, spawns the child. */
-export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,observeToolContext,hostOs=process.platform,windowsSandbox}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}){
+export async function runBridgeDispatch({context,dispatchId,brief,pairId,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,observeToolContext,hostOs=process.platform,windowsSandbox}:{context:RoutingContext;dispatchId:string;brief:string;pairId?:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}={} as {context:RoutingContext;dispatchId:string;brief:string;pairId?:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
  const bytes=Buffer.byteLength(brief,'utf8');
  if(bytes<1||bytes>policy.briefMaxBytes)return blank(context,dispatchId,'deny','invalid_request');
@@ -131,7 +145,11 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
  try{
   await withRoutingLock(anchorHome,async()=>{
    const lease=await readLease(anchorHome,dispatchId,{runtimePlatforms});
-   if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform||lease.route!=='bridge'||lease.state!=='reserved'){result=blank(context,dispatchId,'deny','invalid_request');return;}
+   if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform){result=blank(context,dispatchId,'deny','invalid_request');return;}
+   const {pairs}=context.userHome?await listPairs(context.userHome):{pairs:[]};
+   const owner=pairOfDispatch(pairs,dispatchId);
+   if(owner&&owner.pairId!==pairId){result=blank(context,dispatchId,'hold','pair_owns_dispatch');return;}
+   if(lease.route!=='bridge'||lease.state!=='reserved'){result=blank(context,dispatchId,'deny','invalid_request');return;}
    if(displayRoleOf(lease)!==lease.role){result=blank(context,dispatchId,'deny','legacy_role_arc_qa');return;}
    const platform=leaseTargetPlatform(lease,runtimePlatforms);
    let config:Awaited<ReturnType<typeof readActivation>>;try{config=await readActivation(homes,lease.revision,{anchorHome,host:context.hostPlatform,runtimePlatforms});}catch{result=blank(context,dispatchId,'hold','activation_unverified');return;}
@@ -143,7 +161,7 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
    let target:BridgeTarget;try{target=await resolveWorktree(context.cwd) as BridgeTarget;}catch{result=blank(context,dispatchId,'hold','activation_unverified');return;}
    if(isFinalTesterLease(lease)){
     const leases=await listLeases(anchorHome,{runtimePlatforms});
-    const holds=await finalTesterHolds({anchorHome,leases,lease,repository:target.gitCommonDir});
+    const holds=await finalTesterHolds({anchorHome,leases,lease,repository:target.gitCommonDir,pairs,pairId});
     if(holds.length){
      result=blank(context,dispatchId,'hold',holds[0].code);
      result.reasons=holds.map(({code,detail})=>{
@@ -153,11 +171,15 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
      return;
     }
    }
-   if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
+   if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms,pairs,pairId})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const directory=artifactDirectory(target,lease.workflowId,dispatchId),resultPath=path.join(directory,'result.md');
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief,directory,mode:'first',policy});
    if(composed.rejection){result=composed.rejection;return;}
-   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext,hostOs,windowsSandbox});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
+   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;
+   try{
+    await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,gitCommonDir:target.gitCommonDir});
+    invocation=await buildBridgeInvocation({lease,config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,observeToolContext,hostOs,windowsSandbox});
+   }catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    if(process.platform==='win32')await mkdirPrivate(directory,{recursive:true});
    else{await fsp.mkdir(directory,{recursive:true,mode:0o700});await fsp.chmod(directory,0o700);}
    await fsp.writeFile(path.join(directory,'brief.md'),composed.text!,{mode:0o600,flag:'w'});if(process.platform!=='win32')await fsp.chmod(path.join(directory,'brief.md'),0o600);
@@ -187,7 +209,7 @@ export async function runBridgeDispatch({context,dispatchId,brief,now=Date.now()
 
 const TEXT=/^[^\p{Cc}]{1,256}$/u;
 const PLACEHOLDER_AGENT_IDS=new Set(['pending','unknown','tbd','todo','placeholder','none','null','undefined','na','n/a']);
-const placeholderAgentId=(value:string)=>{
+export const placeholderAgentId=(value:string)=>{
  const id=value.trim().toLowerCase();
  return PLACEHOLDER_AGENT_IDS.has(id)||/^[-?.]+$/.test(id)||id.startsWith('<')&&id.endsWith('>');
 };
@@ -284,6 +306,9 @@ async function recordNativeEvent({context,anchorHome,dispatchId,event,nativeAgen
     result={...blank(context,dispatchId,'deny','invalid_request'),...compactInvalidFields(problems)};
     return;
    }
+   if(event==='completed'&&context.userHome&&pairOfDispatch((await listPairs(context.userHome)).pairs,dispatchId)){
+    result=blank(context,dispatchId,'hold','pair_owns_dispatch');return;
+   }
    const attested={level:'operator-attested',source:'orchestrator'};
    const claims={...lease.claims,...(event==='started'?{identity:{...attested,observed:nativeAgentId}}:{terminal:{...attested,observed:event}})};
    const stop=event==='started'?null:await stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs});
@@ -330,7 +355,7 @@ export async function recordRoleObservation({context,dispatchId,waitMs,event,nat
 }
 
 /** Continues a completed or failed bridge dispatch in its recorded session. The input carries no session id; only the lease value is used. */
-export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,supervisorImplementations=SUPERVISOR_IMPLEMENTATIONS,observeToolContext,hostOs=process.platform,windowsSandbox}:{context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}={} as {context:RoutingContext;dispatchId:string;brief:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}){
+export async function resumeRoleDispatch({context,dispatchId,brief,pairId,now=Date.now(),policy=DEFAULT_POLICY,startSupervisor:starter=startSupervisor,supervisorImplementations=SUPERVISOR_IMPLEMENTATIONS,observeToolContext,hostOs=process.platform,windowsSandbox}:{context:RoutingContext;dispatchId:string;brief:string;pairId?:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}={} as {context:RoutingContext;dispatchId:string;brief:string;pairId?:string;now?:number;policy?:RoutingPolicy;startSupervisor?:typeof startSupervisor;supervisorImplementations?:typeof SUPERVISOR_IMPLEMENTATIONS;observeToolContext?:ObserveToolContext;hostOs?:NodeJS.Platform;windowsSandbox?:WindowsSandboxOption}){
  if(!validContext(context)||typeof dispatchId!=='string'||!ID.test(dispatchId)||dispatchId.startsWith('.')||typeof brief!=='string'){return blank(context,dispatchId,'deny','invalid_request');}
  const bytes=Buffer.byteLength(brief,'utf8');
  if(bytes<1||Buffer.byteLength(RESUME_PREAMBLE+brief,'utf8')>policy.briefMaxBytes)return blank(context,dispatchId,'deny','invalid_request');
@@ -342,6 +367,9 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
   await withRoutingLock(anchorHome,async()=>{
    const lease=await readLease(anchorHome,dispatchId,{runtimePlatforms});
    if(!lease||lease.workflowId!==context.workflowId||lease.hostPlatform!==context.hostPlatform){result=blank(context,dispatchId,'deny','invalid_request');return;}
+   const {pairs}=context.userHome?await listPairs(context.userHome):{pairs:[]};
+   const owner=pairOfDispatch(pairs,dispatchId);
+   if(owner&&owner.pairId!==pairId){result=blank(context,dispatchId,'hold','pair_owns_dispatch');return;}
    if(displayRoleOf(lease)!==lease.role){result=blank(context,dispatchId,'hold','legacy_role_resume_unsupported');return;}
    if(lease.route!=='bridge'||!['completed','failed'].includes(lease.state)){result=blank(context,dispatchId,'deny','invalid_request');return;}
    const targetPlatform=leaseTargetPlatform(lease,runtimePlatforms);
@@ -361,21 +389,23 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
    for(const code of environmentReasons(context.executionEnvironment,policy))codes.add(code);
    for(const code of bridgeGateReasons({platform,role:lease.role,hostPlatform:context.hostPlatform,policy}))codes.add(code);
    // The dispatch itself is terminal here, so only other non-terminal leases occupy slots. The workflow total is not increased by a follow-up segment.
-   autoCancelled=autoCancelFields(await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,
+   const keep=new Set(pairs.filter(isLivePair).flatMap(pair=>pair.members.flatMap(member=>member.dispatchId===null?[]:[member.dispatchId])));
+   autoCancelled=autoCancelFields(await autoCancelStaleReserved(anchorHome,{now,staleMs:policy.staleReservedMs,runtimePlatforms,keep,
     beforeCancel:lease=>lease.route==='native'?stopNativeHostServices(anchorHome,lease,{graceMs:policy.cancelGraceMs}):null}));
    let limits;try{limits=readHostLimits(homes[context.hostPlatform]);}catch{codes.add('activation_unverified');}
    const finalTester=isFinalTesterLease(lease);
    const leases=limits||finalTester?await listLeases(anchorHome,{runtimePlatforms}):[];
-   let blockingDispatches;
+   let blockingDispatches,blockingPairs:ReturnType<typeof pairSlotHolds>=[];
    if(limits){
     const live=leases.filter(item=>NON_TERMINAL_STATES.includes(item.state));
-    if(live.length+1>limits.maxConcurrent){codes.add('capacity_exhausted');blockingDispatches=blockingDispatchesOf(live);}
+    blockingPairs=pairSlotHolds({pairs,leases:live.map(({dispatchId,state})=>({dispatchId,state})),host:context.hostPlatform,excludePairId:pairId});
+    if(live.length+blockingPairs.reduce((sum,pair)=>sum+pair.holds,0)+1>limits.maxConcurrent){codes.add('capacity_exhausted');blockingDispatches=blockingDispatchesOf(live);}
    }
    let target:BridgeTarget|null|undefined;
    const details=new Map();
    if(finalTester){
     target=await resolveWorktree(context.cwd).catch(()=>null) as BridgeTarget|null;
-    for(const {code,detail} of await finalTesterHolds({anchorHome,leases,lease,repository:target?.gitCommonDir??null})){
+    for(const {code,detail} of await finalTesterHolds({anchorHome,leases,lease,repository:target?.gitCommonDir??null,pairs,pairId})){
      codes.add(code);
      details.set(code,detail);
     }
@@ -386,16 +416,23 @@ export async function resumeRoleDispatch({context,dispatchId,brief,now=Date.now(
      const base=reason(code);
      return details.has(code)?{...base,releaseCondition:`${base.releaseCondition} ${details.get(code)}`} : base;
     });
-    if(blockingDispatches)result.blockingDispatches=blockingDispatches;
+    if(blockingDispatches){
+     result.blockingDispatches=blockingDispatches;
+     if(blockingPairs.length)result.blockingPairs=blockingPairs;
+    }
     return;
    }
    if(target===undefined)target=await resolveWorktree(context.cwd).catch(()=>null) as BridgeTarget|null;
    if(!target){result=blank(context,dispatchId,'hold','activation_unverified');return;}
-   if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
+   if(await overlapHold({anchorHome,lease,worktree:target.realpath,runtimePlatforms,pairs,pairId})){result=blank(context,dispatchId,'hold','allowed_paths_overlap');return;}
    const segment=lease.segment+1,directory=segmentDirectory(target,lease.workflowId,dispatchId,segment),resultPath=path.join(directory,'result.md');
    const composed=await bridgeUiBrief({lease,context,hostHome:homes[lease.hostPlatform],brief:RESUME_PREAMBLE+brief,directory,mode:'resume',policy});
    if(composed.rejection){result=composed.rejection;return;}
-   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;try{invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext,hostOs,windowsSandbox});}catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
+   let invocation:Awaited<ReturnType<typeof buildBridgeInvocation>>;
+   try{
+    await prepareReviewFolder({platform,role:lease.role,worktree:target.realpath,gitCommonDir:target.gitCommonDir});
+    invocation=await buildBridgeInvocation({lease:{...lease,segment},config,homes,worktree:target.realpath,resultPath,userHome:context.userHome!,env:context.env??process.env,target,runtimePlatforms,policy,supervisorImplementations,observeToolContext,hostOs,windowsSandbox});
+   }catch(error){result=blank(context,dispatchId,'hold',(error as BridgeError).reasonCode??'activation_unverified');return;}
    const sandboxFailure=await windowsSandboxFailure({platform,role:lease.role,grants:invocation.toolContext?.grants??null,hostOs,target,context,homes,cli,cliVersion:null,check:windowsSandbox?.check});
    if(sandboxFailure){result=blank(context,dispatchId,'hold',sandboxFailure.code,sandboxFailure.message);return;}
    if(process.platform==='win32')await mkdirPrivate(directory,{recursive:true});

@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {legacyCooperativeRoleDenial,validateCooperativeCommand,validateCooperativeState} from './cooperative-schema.mjs';
 import {observeCooperativeTarget,validateObservedTarget,validateWorkflowId,workflowStatePath,inspectPath,absolute,within} from './scope.mjs';
 import {fingerprintRequest,saveDurableState,applyCooperativeCommitTransition,applyCooperativeTargetTransition} from './store.mjs';
@@ -35,9 +36,29 @@ function unrecordedResult(state:Dict,input:Dict){
  const recorded=state.results.find((r:Dict)=>r.requestId===intent.requestId&&fingerprintRequest({status:r.status,data:r.data})===fingerprint);
  if(recorded)return {decision:'allow',ruleIds:['cooperative.result-recorded'],reason:`Intent ${input.intentId} already has this result; nothing was recorded`,recordedResult:{recordRequestId:recorded.recordRequestId,messageRef:recorded.messageRef}};
 }
-/** Only trusted code may inject observation/storage. CLI JSON cannot set either. */
-export async function runCooperativeCommand({cwd,workflowId,command,input,observe=observeCooperativeTarget,storage={},readGit=readAssignmentGitEvidence,readChanges=readCooperativeChanges,readCommitGit=readCooperativeCommitGitEvidence,readCopy=readApprovedCopy}:{cwd:string;workflowId:string|null|undefined;command:string;input:Dict;observe?:typeof observeCooperativeTarget;storage?:{link?:typeof fs.link;rename?:typeof fs.rename};readGit?:typeof readAssignmentGitEvidence;readChanges?:typeof readCooperativeChanges;readCommitGit?:typeof readCooperativeCommitGitEvidence;readCopy?:typeof readApprovedCopy}){
+export type Delegation={pairId:string;seq:number;generation:number;recorder:'pair-relay';delegatedBy:{actorId:string;messageRef:string}};
+
+async function openStateLock(statePath:string,waitMs:number){
+ const deadline=performance.now()+Math.min(waitMs,2000);
+ for(;;){
+  try{return await fs.open(statePath+'.lock','wx',0o600);}
+  catch(error){
+   const remaining=deadline-performance.now();
+   if((error as NodeJS.ErrnoException).code!=='EEXIST'||!(remaining>0))throw error;
+   await delay(Math.min(50,remaining));
+   if(performance.now()>=deadline)throw error;
+  }
+ }
+}
+
+/** Only trusted code may inject observation, storage or delegation. */
+export async function runCooperativeCommand({cwd,workflowId,command,input,observe=observeCooperativeTarget,storage={},readGit=readAssignmentGitEvidence,readChanges=readCooperativeChanges,readCommitGit=readCooperativeCommitGitEvidence,readCopy=readApprovedCopy,delegation,lockWaitMs=2000}:{cwd:string;workflowId:string|null|undefined;command:string;input:Dict;observe?:typeof observeCooperativeTarget;storage?:{link?:typeof fs.link;rename?:typeof fs.rename};readGit?:typeof readAssignmentGitEvidence;readChanges?:typeof readCooperativeChanges;readCommitGit?:typeof readCooperativeCommitGitEvidence;readCopy?:typeof readApprovedCopy;delegation?:Delegation;lockWaitMs?:number}){
  validateWorkflowId(workflowId);validateCooperativeCommand({command,input});
+ if(delegation){
+  const covered=command==='prepare'&&['check','review'].includes(input.operation)||command==='result'&&input.result||
+   command==='record'&&input.evidence.kind==='finding'&&input.evidence.data.action==='resolve';
+  if(!covered||input.actor.id!==delegation.delegatedBy.actorId)throw Error('Delegation does not cover this request');
+ }
  const denial=legacyCooperativeRoleDenial(input);
  if(denial)return commandResult({workflowId,input,...denial});
  if(command==='init')throw Error('Use initializeCooperativeWorkflow for init');
@@ -84,7 +105,8 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
  }
  let lock:fs.FileHandle|undefined,plannerLock:fs.FileHandle|undefined;
  try{
-  lock=await fs.open(statePath+'.lock','wx',0o600);let state=await read();
+  lock=await openStateLock(statePath,lockWaitMs);let state=await read();
+  if(delegation&&command==='result'&&!state.intents.some((i:Dict)=>i.requestId===input.intentId&&['check','review'].includes(i.operation)))throw Error('Delegation does not cover this request');
   const previousOperations={approvals:[...state.approvals],assignments:[...state.assignments],audit:[...state.audit]};
   const removed=removedDecision(state);if(removed)return result(state,removed);
   const plannerWork=command==='prepare'&&input.operation==='planner-call'||command==='record'&&input.evidence.kind.startsWith('planner-');
@@ -92,6 +114,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   if(!sameCheckout(state.target,target))return result(state,{decision:'hold',ruleIds:['cooperative.target']});
   const requestFingerprint=fingerprintRequest({command,input});const prior=state.requests.find((r:Dict)=>r.requestId===input.requestId);
   if(prior){if(prior.requestFingerprint!==requestFingerprint)throw Error('Request fingerprint conflict');return result(state,{decision:'hold',ruleIds:['cooperative.replay']},{replayed:true});}
+  if(delegation&&command==='result'&&input.expectedRevision!==state.revision)return result(state,{decision:'hold',ruleIds:['cooperative.revision'],reason:`Stale request; resend with expectedRevision ${state.revision}`});
   const isVersionTransition=command==='record'&&input.evidence.kind==='version-transition';
   if(!isVersionTransition&&!['reconcile','result'].includes(command)&&input.expectedRevision!==state.revision)return result(state,{decision:'hold',ruleIds:[['prepare','result'].includes(command)?'cooperative.unsupported':'cooperative.revision'],reason:`Stale request; resend with expectedRevision ${state.revision}`});
   const currentTarget:Dict=await validateObservedTarget(cwd,await observe(cwd));
@@ -118,7 +141,8 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
      gitPath,commit,approvedHash,copyPath,originalHash,
      retiredCopies:revisions.slice(0,-1).map(({copyPath,contentHash}:Dict)=>({copyPath,contentHash})),
     })):null;
-   try{git=await readCommitGit({target:currentTarget,...(observedDocuments?{documents:observedDocuments}:{}),...(commitIntent&&input.result?.data?.commit?{commit:input.result.data.commit}:{})});}catch(error){gitError=(error as Error).message;}
+   const stagedChanges=command==='prepare'&&input.operation==='accept'&&state.tasks.some((t:Dict)=>t.id===input.taskId&&t.followUp);
+   try{git=await readCommitGit({target:currentTarget,...(observedDocuments?{documents:observedDocuments}:{}),...(stagedChanges?{stagedChanges:true}:{}),...(commitIntent&&input.result?.data?.commit?{commit:input.result.data.commit}:{})});}catch(error){gitError=(error as Error).message;}
   }
   const changes=state.tasks.length?await readChanges({state}):undefined;
   const plannerArtifacts=plannerWork?await readPlannerArtifacts(state,command==='record'&&input.evidence.kind==='planner-evidence'?input.evidence:undefined):undefined;
@@ -320,7 +344,7 @@ export async function runCooperativeCommand({cwd,workflowId,command,input,observ
   state.revision++;
   const output=result(state,decision,{persisted:true});
   state.requests.push({requestId:input.requestId,requestFingerprint,request:structuredClone({command,input}),decision:output});
-  state.audit.push({command,requestId:input.requestId,revision:state.revision,decision:output.decision,ruleIds:output.ruleIds,source:'operator-attested',actor:input.actor,...(input.intentId?{intentId:input.intentId,resolution:state.results.at(-1)?.status}:{}),...(input.operation?{operation:input.operation}:{})});
+  state.audit.push({command,requestId:input.requestId,revision:state.revision,decision:output.decision,ruleIds:output.ruleIds,source:'operator-attested',actor:input.actor,...(input.intentId?{intentId:input.intentId,resolution:state.results.at(-1)?.status}:{}),...(input.operation?{operation:input.operation}:{}),...(delegation?{delegation:structuredClone(delegation)}:{})});
   validateCooperativeState(state,{allowLegacyOperations:false,legacyOperationsFrom:previousOperations});await inspectPath(statePath);await saveDurableState({statePath,state,storage});return output;
  }finally{if(plannerLock){await plannerLock.close();await fs.unlink(path.join(target.gitCommonDir!,'arc','planner.lock'));}if(lock){await lock.close();await fs.unlink(statePath+'.lock');}}
 }

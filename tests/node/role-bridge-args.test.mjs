@@ -9,7 +9,7 @@ import {createRoutingFixture} from './role-fixtures.mjs';
 import * as dispatchPolicy from '../../lib/runtime/role-dispatch-policy.mjs';
 import {DEFAULT_POLICY} from '../../lib/runtime/role-dispatch-policy.mjs';
 import {ROUTING_ROLES} from '../../lib/runtime/role-routing-config.mjs';
-import {buildBridgeArgs, parseCompositeProfile, ROLE_BRIDGE_PERMISSIONS, buildClaudeArgs, buildCodexArgs, buildGeminiArgs, buildGrokArgs, argsDigest} from '../../lib/runtime/role-bridge-args.mjs';
+import {buildBridgeArgs, parseCompositeProfile, ROLE_BRIDGE_PERMISSIONS, buildClaudeArgs, buildCodexArgs, buildGeminiArgs, buildGrokArgs, argsDigest, bridgeTools, codexConfigHasMcpServer} from '../../lib/runtime/role-bridge-args.mjs';
 import {profileName} from '../../lib/runtime/role-dispatch-policy.mjs';
 import * as codexArgs from '../../lib/runtime/role-bridge-args.mjs';
 import {buildToolContext, resolveForbidden} from '../../lib/runtime/tool-access.mjs';
@@ -51,6 +51,31 @@ const passPolicy = (extra = {}) => ({...DEFAULT_POLICY, gates: {...DEFAULT_POLIC
 const claudeProfile = role => ({name: profileName('claude', role), description: 'd', model: 'haiku', effort: 'low', tools: CLAUDE_TOOLS[role], instructions: 'Be careful.\nLine two.'});
 const codexProfile = role => ({name: profileName('codex', role), description: 'd', model: 'gpt-6-luna', effort: 'low', tools: null, instructions: 'Codex "quoted" \\ instructions\nline two'});
 const flagValue = (args, flag) => args[args.indexOf(flag) + 1];
+
+const reviewCase = {platform: 'claude', role: 'arc_reviewer', worktree: '/linked', gitCommonDir: '/main/.git'};
+test('only a Claude Reviewer outside the main checkout gets the review folder', {skip: process.platform === 'win32' && 'POSIX paths'}, () => {
+  const {claudeReviewFolder} = codexArgs;
+  assert.equal(claudeReviewFolder(reviewCase), '/main/.git/arc/review');
+  for (const change of [{worktree: '/main'}, {role: 'arc_scouter'}, {role: 'arc_implementer'}, {platform: 'codex'}, {gitCommonDir: undefined}]) {
+    assert.equal(claudeReviewFolder({...reviewCase, ...change}), null, JSON.stringify(change));
+  }
+  for (const character of '[]{}*?') assert.equal(claudeReviewFolder({...reviewCase, gitCommonDir: `/ma${character}in/.git`}), null, character);
+});
+
+test('the review folder is readable and never writable', () => {
+  const role = 'arc_reviewer', profile = claudeProfile(role), folder = '/main/.git/arc/review';
+  const plain = buildClaudeArgs({role, profile, hostOs: 'darwin'});
+  const build = real => buildClaudeArgs({role, profile, hostOs: 'darwin', reviewDir: folder, realpath: () => real});
+  const permissions = args => JSON.parse(flagValue(args, '--settings')).permissions;
+  const args = build(folder);
+  assert.ok(args.includes('--add-dir'), 'missing --add-dir');
+  assert.deepEqual(permissions(args), {allow: ['Read(//main/.git/arc/review/**)'], deny: ['Edit(//main/.git/arc/review/**)']});
+  assert.deepEqual(permissions(build('/real/review')).deny, ['Edit(//main/.git/arc/review/**)', 'Edit(//real/review/**)']);
+  // --add-dir takes several values, so an option follows it.
+  assert.deepEqual([args[args.indexOf('--add-dir') + 1], args[args.indexOf('--add-dir') + 2]], [folder, '--settings']);
+  assert.deepEqual(args.filter((_, index) => index < args.indexOf('--add-dir') || index >= args.indexOf('--strict-mcp-config')), plain);
+  assert.deepEqual(build('/re[a]l'), plain);
+});
 const toolAccess = overrides => ({network: null, domains: [], unixSockets: [], paths: [], services: [], envPresets: [], ...overrides});
 // The POSIX literals below are the darwin values, so every OS names darwin.
 const posixPins = {hostPlatform: 'darwin'};
@@ -64,6 +89,47 @@ const codexContext = (role, worktree, access) => buildToolContext({
 const envItems = context => context.env.flatMap(([key, value]) => ['-c', `shell_environment_policy.set.${key}=${JSON.stringify(value)}`]);
 const codexInput = {role: 'arc_tester', profile: codexProfile('arc_tester'), worktree: '/w', resultPath: '/result', hostOs: 'darwin'};
 const loopbackContext = () => codexContext(codexInput.role, codexInput.worktree, toolAccess({network: 'loopback'}));
+
+test('Claude bridge arguments leave out only the pair tools', () => {
+  const ordinary = [...CLAUDE_TOOLS.arc_scouter, 'mcp__other__x'];
+  const tools = [...ordinary, 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'];
+  const profile = {...claudeProfile('arc_scouter'), tools: [...tools]};
+  const args = buildClaudeArgs({role: 'arc_scouter', profile});
+  assert.equal(flagValue(args, '--tools'), 'Read,Grep,Glob,WebFetch,WebSearch,mcp__other__x');
+  assert.deepEqual(bridgeTools(ordinary), ordinary);
+  assert.deepEqual(profile.tools, tools);
+});
+
+test('Claude bridge rejects a profile with only the pair tools', () => {
+  const profile = {...claudeProfile('arc_scouter'), tools: ['mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']};
+  assert.throws(() => buildClaudeArgs({role: 'arc_scouter', profile}), {message: 'Claude profile tools are required'});
+});
+
+test('Codex detects arc and arc-pair separately', () => {
+  for (const config of ['[mcp_servers.arc-pair]\ncommand = "node"\n', '[mcp_servers."arc-pair"]\n',
+    'mcp_servers.arc-pair.command = "node"\n', '[mcp_servers]\narc-pair = {command = "node"}\n',
+    'mcp_servers = { arc-pair = { command = "node" } }', 'mcp_servers = { other = { command = "x" }, "arc-pair" = { command = "node" } }',
+    'mcp_servers = {\n  arc-pair\n  = { command = "node" }\n}']) {
+    assert.equal(codexConfigHasMcpServer(config, 'arc-pair'), true, config);
+    assert.equal(codexConfigHasMcpServer(config, 'arc'), false, config);
+  }
+  const arc = '[mcp_servers.arc]\nurl = "x"\n';
+  assert.equal(codexConfigHasMcpServer(arc, 'arc'), true);
+  assert.equal(codexConfigHasMcpServer(arc, 'arc-pair'), false);
+  const inlineArc = 'mcp_servers = { arc = { command = "arc", arc-pair = "x" } }';
+  assert.equal(codexConfigHasMcpServer(inlineArc, 'arc'), true);
+  assert.equal(codexConfigHasMcpServer(inlineArc, 'arc-pair'), false);
+  assert.equal(codexConfigHasMcpServer('# [mcp_servers.arc-pair]\nnote = "mcp_servers.arc-pair"\n', 'arc-pair'), false);
+});
+
+test('Codex bridge disables a registered arc-pair server', () => {
+  const input = {...codexInput, worktree: path.resolve('repo'), resultPath: path.resolve('repo', 'result.md')};
+  const args = buildCodexArgs({...input, arcPairMcpRegistered: true});
+  const index = args.indexOf('mcp_servers.arc-pair.enabled=false');
+  assert.ok(index > 0);
+  assert.equal(args[index - 1], '-c');
+  assert.deepEqual(buildCodexArgs({...input, arcPairMcpRegistered: false}), buildCodexArgs(input));
+});
 
 test('Codex services grant adds host dir read entry after protection entries', {skip: process.platform === 'win32' && 'path notation: the expected entries are POSIX paths, which the Windows path rules of this host join with backslashes'}, () => {
   const toolContext = codexContext(codexInput.role, codexInput.worktree, toolAccess({services: ['browser-cdp']}));
@@ -93,7 +159,9 @@ test('parseCompositeProfile reads fixture-rendered Claude and Codex profiles for
   for (const role of ROUTING_ROLES) {
     const c = parseCompositeProfile('claude', await fs.readFile(path.join(claude.claudeHome, 'agents', `arc-routing-${role.slice(4)}.md`)));
     assert.equal(c.name, profileName('claude', role));
-    assert.deepEqual(c.tools, CLAUDE_TOOLS[role]);
+    assert.deepEqual(c.tools, [...CLAUDE_TOOLS[role], 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+    assert.deepEqual(bridgeTools(c.tools), CLAUDE_TOOLS[role]);
+    assert.equal(flagValue(buildClaudeArgs({role, profile: c, policy: passPolicy(), hostOs: 'darwin'}), '--tools'), CLAUDE_TOOLS[role].join(','));
     assert.equal(c.model, 'haiku'); assert.equal(c.effort, 'low');
     assert.ok(c.instructions.trim().length > 0 && typeof c.description === 'string');
     const x = parseCompositeProfile('codex', await fs.readFile(path.join(codex.codexHome, 'agents', `arc-routing-${role.slice(4)}.toml`)));
@@ -951,6 +1019,21 @@ test('win32 Codex invocation holds behind a closed gate and records the measured
   }
 });
 
+test('win32 Codex invocations turn off every registered ARC server', async t => {
+  windowsTemp(t);
+  const {f, build} = await codexInvocations(t);
+  const off = {arc: 'mcp_servers.arc.enabled=false', 'arc-pair': 'mcp_servers.arc-pair.enabled=false'};
+  for (const names of [[], ['arc'], ['arc-pair'], ['arc', 'arc-pair']]) {
+    for (const config of [names.map(name => `[mcp_servers.${name}]\ncommand = "node"\n`).join(''), `mcp_servers = { ${names.map(name => `${name} = { command = "node" }`).join(', ')} }\n`]) {
+      await fs.writeFile(path.join(f.codexHome, 'config.toml'), config);
+      for (const role of ROUTING_ROLES) {
+        const {args} = await build({role});
+        assert.deepEqual(args.filter(arg => arg.startsWith('mcp_servers.')), names.map(name => off[name]), `${role} ${config}`);
+      }
+    }
+  }
+});
+
 test('win32 Codex writers cannot read the credentials that exist', async t => {
   windowsTemp(t);
   const {f, build} = await codexInvocations(t);
@@ -1023,6 +1106,13 @@ test('win32 Claude writers use restricted mode and the command tool', () => {
       assert.deepEqual(buildClaudeArgs(winClaudeInput(role, access)), expected, role);
       assert.deepEqual(buildClaudeArgs({...winClaudeInput(role, access), sessionId: 'abc-123'}), [...expected, '--resume', 'abc-123'], role);
     }
+  }
+});
+
+test('win32 Claude writers leave out the pair tools', () => {
+  for (const role of WRITERS) {
+    const input = winClaudeInput(role), tools = [...input.profile.tools, 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'];
+    assert.deepEqual(buildClaudeArgs({...input, profile: {...input.profile, tools}}), buildClaudeArgs(input), role);
   }
 });
 
@@ -1144,6 +1234,7 @@ test('win32 Claude invocations name the command tool of their own segment', asyn
     for (const segment of [0, 1]) {
       const invocation = await build(role, {segment}), again = await build(role, {segment});
       const tools = flagValue(invocation.args, '--tools').split(',');
+      assert.deepEqual(tools, CLAUDE_TOOLS[role].filter(tool => tool !== 'Bash'));
       assert.equal(flagValue(invocation.args, '--mcp-config'), path.join(f.base, 'segments', String(segment), 'bridge-shell.mcp.json'));
       assert.deepEqual(invocation.expected, {model: 'haiku', effort: 'low', tools: [...tools, COMMAND_TOOL_NAME], mcpTools: [COMMAND_TOOL_NAME],
         permissionMode: ROLE_BRIDGE_PERMISSIONS.claude[role].permissionMode});

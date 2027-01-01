@@ -84,6 +84,17 @@ test('same preset repairs active drift and exact noop performs no staging or wri
   assert.equal(now.mtimeNs,before[i].mtimeNs);
  }
 });
+test('older Claude install without pair tools changes models and keeps its tool lists',async t=>{
+ const target=install(fixture(t),'claude'),pairLines='  - mcp__arc-pair__pair_send\n  - mcp__arc-pair__pair_wait\n';
+ const files=['scouter','architect','planner','implementer','tester','reviewer'].map(role=>target.home+`/agents/arc-${role}.md`),older=new Map();
+ for(const file of files){const text=fs.readFileSync(file,'utf8');assert.equal(text.split(pairLines).length,2);older.set(file,text.replace(pairLines,''));fs.writeFileSync(file,older.get(file));}
+ const chosen=selection(target,'smart'),result=await api.switchPresetTargets([api.buildPresetPlan({target,...chosen,safeFs})],{safeFs});
+ assert.equal(result.results[0].status,'updated');
+ for(const file of files){
+  const {model,effort}=chosen.roles[path.basename(file,'.md').replace('-','_')];
+  assert.equal(fs.readFileSync(file,'utf8'),older.get(file).replace(/^model: .+$/m,`model: ${model}`).replace(/^effort: .+$/m,`effort: ${effort}`));
+ }
+});
 test('preset preserves language policy, limits, reference and global bytes',async t=>{const target=install(fixture(t),'claude'),paths=['skills/arc/settings.toml','skills/arc/limits.toml','skills/arc/SKILL.md','skills/arc/references/custom.md','CLAUDE.md','settings.json'];const before=new Map();for(const relative of paths){const p=target.home+'/'+relative;fs.mkdirSync(path.dirname(p),{recursive:true});const bytes=Buffer.from('preserved '+relative+'\r\nKorean policy\n');fs.writeFileSync(p,bytes);before.set(p,bytes);}const result=await api.switchPresetTargets([api.buildPresetPlan({target,...selection(target,'smart'),safeFs})],{safeFs});assert.equal(result.results[0].status,'updated');for(const[p,bytes]of before)assert.deepEqual(fs.readFileSync(p),bytes);});
 test('cleanup failure retains published files and reports residual staging path',async t=>{const target=install(fixture(t),'claude'),result=await api.switchPresetTargets([api.buildPresetPlan({target,...selection(target,'smart'),safeFs})],{safeFs,hooks:{fault(e){if(e.phase==='before-cleanup-item')throw Error('cleanup blocked');}}});assert.equal(result.results[0].status,'updated');assert.equal(result.results[0].error.code,'ARC_INSTALL_CLEANUP');assert.ok(result.results[0].residualPaths.length>0);assert.deepEqual(loadModelConfig(fs.readFileSync(target.home+'/skills/arc/models.toml'),'claude').roles,selection(target).roles);});
 

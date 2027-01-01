@@ -12,6 +12,10 @@ const versionFields=['policy','runtime','policyHash','runtimeHash'];
 export const sameCooperativeVersions=(a:JsonInput,b:JsonInput)=>!!a&&!!b&&versionFields.every(key=>a[key]===b[key]);
 const isVersions=(value:JsonInput)=>object(value)&&text(value.policy)&&text(value.runtime)&&hash(value.policyHash)&&hash(value.runtimeHash);
 const exactFields=(value:JsonInput,keys:JsonInput)=>object(value)&&Object.keys(value).length===keys.length&&keys.every((key:JsonInput)=>Object.hasOwn(value,key));
+const positive=(value:JsonInput)=>revision(value)&&value>0;
+const validDelegation=(value:JsonInput)=>exactFields(value,['pairId','seq','generation','recorder','delegatedBy'])&&
+ typeof value.pairId==='string'&&/^pair-[a-f0-9]{12}$/.test(value.pairId)&&positive(value.seq)&&positive(value.generation)&&value.recorder==='pair-relay'&&
+ exactFields(value.delegatedBy,['actorId','messageRef'])&&text(value.delegatedBy.actorId)&&text(value.delegatedBy.messageRef);
 const exactVersions=(value:JsonInput)=>exactFields(value,versionFields)&&isVersions(value);
 const versionTransitionData=(value:JsonInput)=>exactVersions(value.from)&&exactVersions(value.to)&&text(value.approvalRef);
 function validateUnresolvedDisposition(data:JsonInput){
@@ -117,6 +121,9 @@ export function validateCooperativeCommand(command:JsonInput){
  if((name==='prepare'||name==='result'&&!resultStatement)&&(!text(input.operation)||isLegacyOperation(input.operation)))fail('operation');
  return command;
 }
+const validStagingConnection=({finalFingerprint,stagingConnection:c}:JsonInput)=>exactFields(c,['fromFingerprint','toFingerprint','contentFingerprint','fileSetChanged','confirmCheckId'])&&
+ hash(c.fromFingerprint)&&hash(c.toFingerprint)&&hash(c.contentFingerprint)&&c.fromFingerprint!==c.toFingerprint&&c.toFingerprint===finalFingerprint&&
+ (c.fileSetChanged===true?text(c.confirmCheckId):c.fileSetChanged===false&&c.confirmCheckId===null);
 export function validateCooperativeState(state:JsonInput,{allowLegacyOperations=true,preserveStoredOperations=false,legacyOperationsFrom}:{allowLegacyOperations?:boolean;preserveStoredOperations?:boolean;legacyOperationsFrom?:JsonInput}={}){
  if(!object(state)||state.workflowKind!=='cooperative'||state.contractVersion!==1||state.schemaVersion!==1||!revision(state.revision)||state.mode!=='plan')fail('explicit cooperative contract');
  validateWorkflowId(state.workflowId);
@@ -138,8 +145,11 @@ export function validateCooperativeState(state:JsonInput,{allowLegacyOperations=
  if(!storedPlanningDepth(state.planningDepth))fail('planning depth');
  if(state.actors.some((a:JsonInput)=>!actor(a.actor)||a.source!=='operator-attested')||state.selections.some((s:JsonInput)=>s.source!=='operator-attested'||!text(s.messageRef)))fail('attestations');
  for(const key of ['scopes','approvals','documents','checks','findings','acceptances','commits'])if(state[key].some((entry:JsonInput)=>!object(entry)||entry.source!=='operator-attested'))fail('attestation source');
+ if(state.audit.some((a:JsonInput)=>a?.delegation!==undefined&&!validDelegation(a.delegation)))fail('audit delegation');
+ for(const key of ['checks','findings'])if(state[key].some((entry:JsonInput)=>entry.contentFingerprint!==undefined&&!hash(entry.contentFingerprint)))fail('content fingerprint');
  if(state.acceptances.some((a:JsonInput)=>a.documentEvidence!==undefined&&!validDocumentEvidence(a.documentEvidence,'stagedHash')))fail('acceptance document evidence');
  if(state.acceptances.some((a:JsonInput)=>a.finalFingerprint!==undefined&&!hash(a.finalFingerprint)))fail('acceptance final fingerprint');
+ if(state.acceptances.some((a:JsonInput)=>a.stagingConnection!==undefined&&!validStagingConnection(a)))fail('acceptance staging connection');
  if(state.commits.some((c:JsonInput)=>c.documents!==undefined&&!validDocumentEvidence(c.documents,'contentHash')))fail('commit documents');
  if(state.records.some((r:JsonInput)=>!actor(r.actor)||r.source!=='operator-attested'||!text(r.kind)||!statement(r)))fail('records');
  for(const {kind,data} of state.records){

@@ -63,7 +63,7 @@ test('renderHuman has no label column', () => {
   assert.equal(renderHuman({...event,ts:'invalid',observedAt:event.ts}, options).slice(0,8), line.slice(0,8));
 });
 test('kind tags follow the spec table', () => {
-  for (const [kind, want] of [['command','CMD'],['tool_failed','TOOL!'],['turn_end','END'],['turn_failed','FAIL'],['turn_start','TURN'],['reasoning','THINK'],['file_change','EDIT'],['file_create','CREATE'],['file_delete','DELETE'],['approval','APPROVE'],['other','ITEM'],['settings','SETTINGS'],['notice','NOTICE'],['dispatch','DISPATCH'],['session','SESSION'],['user','USER'],['agent','AGENT'],['spawn','SPAWN'],['error','ERROR'],['tool','TOOL']]) assert.equal(kindTag({kind}),want);
+  for (const [kind, want] of [['command','CMD'],['tool_failed','TOOL!'],['turn_end','END'],['turn_failed','FAIL'],['turn_start','TURN'],['reasoning','THINK'],['file_change','EDIT'],['file_create','CREATE'],['file_delete','DELETE'],['approval','APPROVE'],['other','ITEM'],['settings','SETTINGS'],['notice','NOTICE'],['dispatch','DISPATCH'],['pair','AGENT'],['session','SESSION'],['user','USER'],['agent','AGENT'],['spawn','SPAWN'],['error','ERROR'],['tool','TOOL']]) assert.equal(kindTag({kind}),want);
   assert.equal(kindTag({kind:'command',exitCode:2}), 'CMD');
 });
 test('non-message lines still clip to width', () => {
@@ -293,7 +293,7 @@ test('tag colors follow the table and include the parenthesized part', () => {
     [{kind:'command'},'38;5;242','CMD'],[{kind:'command',exitCode:0},'38;5;242','CMD'],
     [{kind:'command',exitCode:1},'38;5;242','CMD'],[{kind:'command',exitCode:-1},'38;5;242','CMD'],
     [{kind:'file_change'},'33','EDIT'],[{kind:'file_create'},'38;5;69','CREATE'],[{kind:'file_delete'},'31','DELETE'],[{kind:'tool'},'38;5;101','TOOL'],[{kind:'spawn'},'38;5;141','SPAWN'],
-    [{kind:'dispatch'},'38;5;137','DISPATCH'],[{kind:'approval'},'1;4','APPROVE'],
+    [{kind:'dispatch'},'38;5;137','DISPATCH'],[{kind:'pair'},'1;97','AGENT'],[{kind:'approval'},'1;4','APPROVE'],
     [{kind:'turn_failed'},'31','FAIL'],[{kind:'error'},'31','ERROR'],[{kind:'tool_failed'},'31','TOOL!'],
     ...['session','turn_end','notice','settings','turn_start','reasoning','other'].map(kind => [{kind},'2',kindTag({kind})])];
   for (const [input,code,tag] of table) {
@@ -486,4 +486,85 @@ test('inferred file events have identical human output and retain the inferred f
       }
     }
   }
+});
+
+const counted = (kind,paths,counts,extra={}) => ({...event,kind,text:undefined,paths,counts,...extra});
+test('file names show the nonzero line counts of that change', () => {
+  for (const [kind,count,want] of [
+    ['file_create',{added:12,removed:0},'/a +12'],
+    ['file_create',{added:12,removed:3},'/a +12'],
+    ['file_change',{added:12,removed:35},'/a +12 -35'],
+    ['file_change',{added:12,removed:0},'/a +12'],
+    ['file_change',{added:0,removed:35},'/a -35'],
+    ['file_change',{added:0,removed:0},'/a'],
+    ['file_change',null,'/a'],
+    ['file_change',{added:-1,removed:'\x1b[31m2'},'/a'],
+    ['file_delete',{added:1,removed:2},'/a'],
+  ]) for (const color of [false,true]) {
+    const out = renderHuman(counted(kind,['/a'],[count]),{...options,color});
+    assert.equal(strip(out).slice(25),want);
+    if (!color) assert.doesNotMatch(out,/\x1b/);
+  }
+  assert.equal(renderHuman(counted('file_change',['/a'],'bad'),options).slice(25),'/a');
+});
+test('counts use their own colors after the unchanged file color', () => {
+  assert.ok(renderHuman(counted('file_change',['/a'],[{added:12,removed:35}]),{...options,color:true})
+    .endsWith(' \x1b[33m/a\x1b[0m \x1b[38;5;39m+12\x1b[0m \x1b[38;5;210m-35\x1b[0m'));
+  assert.ok(renderHuman(counted('file_create',['/a'],[{added:12,removed:0}]),{...options,color:true})
+    .endsWith(' \x1b[38;5;69m/a\x1b[0m \x1b[38;5;39m+12\x1b[0m'));
+});
+test('several files keep their own counts when empty paths are dropped', () => {
+  const out = renderHuman(counted('file_change',['/a','','/b','/c'],[{added:1,removed:1},{added:9,removed:9},null,{added:0,removed:4}],{text:'updated'}),options);
+  assert.deepEqual(out.split('\n').map(line=>line.slice(25)),['updated','• /a +1 -1','• /b','• /c -4']);
+});
+test('counts wrap as one unit within the display width', () => {
+  // 45 columns leave 20 for the body and 18 for the text of a list item.
+  const counts = [{added:12,removed:35}];
+  for (const color of [false,true]) {
+    const body = (paths,list=counts) => {
+      const out = renderHuman(counted('file_change',paths,list),{...options,width:45,wrap:true,color}).split('\n').map(strip);
+      assert.ok(out.every(line=>renderer.displayWidth(line)<=45));
+      assert.ok(out.slice(1).every(line=>line.startsWith(' '.repeat(25))));
+      return out.map(line=>line.slice(25));
+    };
+    assert.deepEqual(body(['a'.repeat(12)]),['a'.repeat(12) + ' +12 -35']);
+    assert.deepEqual(body(['a'.repeat(13)]),['a'.repeat(13),'+12 -35']);
+    assert.deepEqual(body(['한'.repeat(6)]),['한'.repeat(6) + ' +12 -35']);
+    assert.deepEqual(body(['한'.repeat(7)]),['한'.repeat(7),'+12 -35']);
+    assert.deepEqual(body(['a'.repeat(24)]),['a'.repeat(20),'aaaa +12 -35']);
+    assert.deepEqual(body(['a'.repeat(10),'b'.repeat(11)],[...counts,...counts]),
+      ['• ' + 'a'.repeat(10) + ' +12 -35','• ' + 'b'.repeat(11),'  +12 -35']);
+  }
+});
+test('counts never overflow at any width from 40 to 60', () => {
+  const count = {added:2,removed:1}, indent = ' '.repeat(25);
+  for (let width=40;width<=60;width++) for (const color of [false,true]) {
+    for (const paths of [['repo/edit.txt'],['repo/edit.txt','repo/b.txt','한글/파일.txt']]) {
+      const bullet = paths.length > 1 ? '• ' : '', hang = ' '.repeat(bullet.length), room = width - 25 - bullet.length;
+      const out = strip(renderHuman(counted('file_change',paths,paths.map(()=>count)),{...options,width,wrap:true,color}));
+      assert.ok(out.split('\n').every(line=>renderer.displayWidth(line)<=width),`${width}: ${out}`);
+      assert.equal(out.slice(25),paths.map(name=>bullet + name + (renderer.displayWidth(name) + 6 <= room ? ' ' : '\n' + indent + hang) + '+2 -1').join('\n' + indent));
+    }
+  }
+});
+test('names too long for a narrow width stay whole with counts below and no blank line', () => {
+  const name = 'a'.repeat(30), indent = ' '.repeat(25);
+  for (const color of [false,true]) {
+    const body = (counts,settings) => strip(renderHuman(counted('file_change',[name],counts),{...options,width:40,color,...settings})).slice(25);
+    assert.equal(body([{added:2,removed:1}],{wrap:true}),name + '\n' + indent + '+2 -1');
+    assert.equal(body([null],{wrap:true}),name);
+    assert.equal(body([{added:2,removed:1}],{wrap:false}),name + ' +2 -1');
+  }
+});
+test('renderJson never exposes line counts', () => {
+  for (const kind of ['file_change','file_create','file_delete']) {
+    assert.equal(renderJson(counted(kind,['/a'],[{added:1,removed:2}])),renderJson(counted(kind,['/a'],undefined)));
+  }
+});
+
+test('S13 an arc_batch line keeps the tool name in one word', () => {
+  const show = text => renderHuman({...event,kind:'tool',tool:'arc',text},options).slice(16);
+  assert.equal(show('batch record → prepare assign-agent · T1'),'TOOL     arc_batch record → prepare assign-agent · T1');
+  assert.equal(show('batch'),'TOOL     arc_batch');
+  assert.equal(show('status-batch · platform codex'),'TOOL     arc status-batch · platform codex');
 });

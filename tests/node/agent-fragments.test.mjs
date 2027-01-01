@@ -42,9 +42,9 @@ test('expands all approved profile templates to their independently recorded ori
   }
   const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
   const fragments = new Map(registry.fragments.map(({id, text}) => [id, text]));
-  assert.equal(registry.fragments.length, 28);
+  assert.equal(registry.fragments.length, 29);
   assert.equal(registry.targets.length, 24);
-  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
+  assert.deepEqual(registry.targets.map((target) => target.fragments.length), [9, 12, 15, 11, 13, 12, 9, 12, 15, 11, 13, 12, 8, 11, 14, 10, 12, 11, 8, 11, 14, 10, 12, 11]);
   for (const target of registry.targets) {
     const installed = installedTemplate(target.path);
     const before = Buffer.from(installed.bytes);
@@ -59,6 +59,58 @@ test('expands all approved profile templates to their independently recorded ori
       assert.equal(expanded.indexOf(text, start + text.length), -1, `${target.path}: duplicate fragment ${id}`);
       end = start + text.length;
     }
+  }
+});
+
+test('the pair fragment reaches only the roles that can join a pair', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const id = 'common.pair-collaboration';
+  assert.match(registry.fragments.find(fragment => fragment.id === id).text, /first call `pair_wait` with `waitMs: 0`/);
+  const {text} = registry.fragments.find(fragment => fragment.id === id);
+  assert.match(text, /follow the `next` value that `pair_send` returns: on `end_turn`, end your turn with the short text that the pair rules name; the assignment continues and Orchestrator wakes you if you have another turn\./);
+  const messages = await readFile(new URL('shared/skill/references/pair-collaboration-common.md', root), 'utf8');
+  for (const next of ['wait', 'end_turn', 'end']) assert.ok(messages.includes(`\`${next}\`:`), next);
+  assert.match(messages, /a role whose turn ended on `end_turn` is not woken for a report/);
+  const targets = registry.targets.filter(target => target.fragments.includes(id)).map(target => target.path).sort();
+  const roles = ['architect', 'implementer', 'planner', 'reviewer', 'scouter', 'tester'];
+  assert.deepEqual(targets, ['claude', 'codex'].flatMap(platform => roles.map(role => `${platform}/agents/arc-${role}.md`)));
+});
+
+test('drafting roles and the Scouter know their question pair', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const policy = await readFile(new URL('lib/policy/role-policy.json', root), 'utf8');
+  const text = id => registry.fragments.find(fragment => fragment.id === id).text;
+  assert.match(text('drafting.exploration-budget'), /send that request to the Scouter as a pair `question` instead/);
+  assert.match(text('scouter.research-brief'), /In an assigned question pair, answer the asking role/);
+  for (const role of ['planner', 'architect']) {
+    assert.match(text(`${role}.workflow-contract`), /Route shared questions[^.]* through Orchestrator\. Questions for a member of an assigned question pair go to that pair\. /, role);
+  }
+  assert.equal(policy.split('Exception: in an assigned question pair, send your questions').length - 1, 2);
+});
+
+test('a final Tester in a pair does not take the staged turn for a brief value', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const {text} = registry.fragments.find(fragment => fragment.id === 'tester.verification-steps');
+  assert.ok(text.includes("report a missing value as a missing required input. In an assigned pair, a turn's `finalScope: staged` is not a brief value: it asks you to run that turn's `checkIds` on the staged files, whose content already passed. "));
+});
+
+test('a Reviewer in a pair reads the supplied diff and stays read-only', async () => {
+  const registry = JSON.parse(await readFile(new URL('lib/prompts/agent-fragments.json', root), 'utf8'));
+  const {text} = registry.fragments.find(fragment => fragment.id === 'reviewer.final-plan-findings');
+  assert.match(text, /In an assigned pair, read the diff at the turn's `diffPath`/);
+  assert.match(text, /Remain read-only/);
+});
+
+test('shared reporting rules except pair messages and Implementer profiles allow same-task spec and plan reading', async () => {
+  const { renderAgentProfile } = await import('../../lib/prompts/render.mjs');
+  const registry = JSON.parse(await read('lib/prompts/agent-fragments.json'));
+  assert.ok(fragmentText(registry, 'common.brief-boundary').includes('Your report ends this assignment; a pair message does not.'));
+  assert.ok(fragmentText(registry, 'common.specialist-basics').includes('Report directly to Orchestrator at depth 2, except pair messages under an assigned pair.'));
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+    const {path, bytes} = installedTemplate(`${platform}/agents/arc-implementer.md`);
+    const text = renderAgentProfile(path, bytes, registry).toString();
+    assert.ok(text.includes("Read any section of the same task's approved spec or plan that the work needs, read-only, and report the sections read; request any other material from Orchestrator."), platform);
+    assert.ok(!text.includes('Read only assigned plan/spec sections'), platform);
   }
 });
 
@@ -230,5 +282,12 @@ test('all four platform profiles include the UI materials and evidence instructi
       assert.ok(profile.includes(sentence), file);
       if (role === 'tester') assert.ok(profile.includes(pinText('RP-1084')), file + ': RP-1084');
     }
+  }
+});
+
+test('every Reviewer uses an assigned observation pair before Orchestrator', async () => {
+  for (const platform of ['claude', 'codex', 'gemini', 'grok']) {
+    const text = await read(`${platform}/agents/arc-reviewer.md`);
+    assert.ok(text.includes('Request runtime checks through the observation pair when the brief assigns one; otherwise request them from Orchestrator.'), platform);
   }
 });

@@ -227,7 +227,7 @@ test('file changes split added paths before updates and moves', () => {
       {kind:'file_create',paths:['/n']},{kind:'file_change',paths:['/u','/m']},
     ]);
     assert.deepEqual(item(type,{changes:{'/n':{type:'add'}}}), [{kind:'file_create',paths:['/n']}]);
-    assert.deepEqual(item(type,{changes:{'/n':{add:{content:'private'}}}}), [{kind:'file_create',paths:['/n']}]);
+    assert.deepEqual(item(type,{changes:{'/n':{add:{content:'private'}}}}), [{kind:'file_create',paths:['/n'],counts:[{added:1,removed:0}]}]);
     assert.deepEqual(item(type,{changes:[{path:'/n',type:'add'},{file:'/n2',kind:{type:'add'}},{path:'/u',type:'delete'}]}), [
       {kind:'file_create',paths:['/n','/n2']},{kind:'file_delete',paths:['/u']},
     ]);
@@ -262,4 +262,46 @@ test('patch approvals and each file-change group preserve 25 unique paths', () =
   for (const type of ['add','update','delete']) {
     assert.deepEqual(item('FileChange',{changes:[...paths.map(path=>({path,type})),{path:'/p0',type}]})[0].paths,paths);
   }
+});
+
+test('Codex file changes carry counts per path', () => {
+  const diff = '@@ -1,3 +1,4 @@\n keep\n-old\n+new\n+more\n@@ -9 +10 @@\n--- text\n+++ text\n\\ No newline at end of file\n';
+  for (const type of ['FileChange','PatchApply']) {
+    assert.deepEqual(item(type,{changes:{
+      '/new':{type:'add',content:'a\nb\n'}, '/edit':{type:'update',unified_diff:diff,move_path:null},
+      '/unknown':{type:'update'}, '/gone':{type:'delete',content:'a\nb\n'},
+    }}), [
+      {kind:'file_create',paths:['/new'],counts:[{added:2,removed:0}]},
+      {kind:'file_change',paths:['/edit','/unknown'],counts:[{added:3,removed:2},null]},
+      {kind:'file_delete',paths:['/gone']},
+    ]);
+  }
+  assert.deepEqual(item('FileChange',{changes:{'/n':{add:{content:'a'}},'/u':{update:{unified_diff:'--- a\n+++ b\n@@ -1 +1 @@\n-a\n+b'}}}}), [
+    {kind:'file_create',paths:['/n'],counts:[{added:1,removed:0}]},
+    {kind:'file_change',paths:['/u'],counts:[{added:1,removed:1}]},
+  ]);
+  assert.deepEqual(item('FileChange',{changes:[{path:'/u',type:'update',unified_diff:'@@ -1 +0,0 @@\n-a\n'},{file:'/f',type:'add',content:'x'}]}), [
+    {kind:'file_create',paths:['/f'],counts:[{added:1,removed:0}]},
+    {kind:'file_change',paths:['/u'],counts:[{added:0,removed:1}]},
+  ]);
+});
+test('a moved file keeps its counts on the original path', () => {
+  assert.deepEqual(item('FileChange',{changes:{'/old':{type:'update',unified_diff:'@@ -1 +1 @@\n-a\n+b\n',move_path:'/moved'}}}),
+    [{kind:'file_change',paths:['/old','/moved'],counts:[{added:1,removed:1},null]}]);
+});
+test('malformed, empty and repeated Codex changes carry no counts', () => {
+  for (const change of [null,'x',{},{type:'update',unified_diff:7},{type:'update',unified_diff:''},{type:'update',unified_diff:'+a\n-b'},{update:null}]) {
+    assert.deepEqual(item('FileChange',{changes:{'/a':change}}),[{kind:'file_change',paths:['/a']}],JSON.stringify(change));
+  }
+  for (const content of ['',null,7]) {
+    assert.deepEqual(item('FileChange',{changes:{'/a':{type:'add',content}}}),[{kind:'file_create',paths:['/a']}]);
+  }
+  const twice = {path:'/a',type:'update',unified_diff:'@@ -1 +1 @@\n-a\n+b\n'};
+  assert.deepEqual(item('FileChange',{changes:[twice,twice]}),[{kind:'file_change',paths:['/a']}]);
+});
+
+test('S13 Codex arc_batch calls show the same step names', () => {
+ const args={platform:'codex',cwd:'/w',workflow:'w',steps:[{tool:'arc_run_dispatch',input:{dispatchId:'D1'}},{tool:'arc_result',input:{taskId:'T1'}}]};
+ for (const value of [args,JSON.stringify(args)])
+  assert.deepEqual(item('McpToolCall',{server:'arc',tool:'arc_batch',arguments:value}),[{kind:'tool',tool:'arc',text:'batch run_dispatch → result · T1'}]);
 });

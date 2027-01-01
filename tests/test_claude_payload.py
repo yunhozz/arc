@@ -12,16 +12,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from tests.qa_model_cases import current_role
+from tests.reference_parts import shared_text
 
 ROOT = Path(__file__).resolve().parents[1]
 PAYLOAD = ROOT / 'claude'
 EXPECTED = {
-    'scouter': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch']),
-    'architect': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
-    'planner': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
-    'implementer': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit']),
-    'tester': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash']),
-    'reviewer': ('sonnet', 'high', ['Read', 'Grep', 'Glob']),
+    'scouter': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'architect': ('sonnet', 'high', ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'planner': ('sonnet', 'high', ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'implementer': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'tester': ('sonnet', 'medium', ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
+    'reviewer': ('sonnet', 'high', ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']),
 }
 # Package models.toml defaults applied by apply-models.
 BALANCED_PRESET = {
@@ -39,9 +40,9 @@ def _document_parts(platform: str, name: str) -> tuple[str, ...]:
     if name == "core":
         return ((skill / "SKILL.md").read_text(encoding="utf-8"),)
     local = (skill / "references" / f"{name}.md").read_text(encoding="utf-8")
-    common = ROOT / "shared/skill/references" / f"{name}-common.md"
-    if common.exists():
-        return local, common.read_text(encoding="utf-8")
+    common = shared_text(name)
+    if common is not None:
+        return local, common
     return (local,)
 
 
@@ -365,7 +366,7 @@ class ClaudePayloadTests(unittest.TestCase):
 
     def test_claude_policy_preserves_role_and_approval_contracts(self):
         self.assertTrue((PAYLOAD / 'skill/SKILL.md').is_file(), 'Claude CEO adapter must be shipped')
-        required = {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'worktree-creation'}
+        required = {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'worktree-creation', 'pair-collaboration'}
         self.assertEqual({p.stem for p in (PAYLOAD / 'skill/references').glob('*.md')}, required)
         # Policy semantics are independently reviewed by Tester; executable tool authority is checked above.
 
@@ -421,7 +422,7 @@ class ClaudePayloadTests(unittest.TestCase):
                 self.assertIn('`arc_' + role + '`', core)
             self.assertIn('arc_' + role, settings)
         links = set(re.findall(r'references/([a-z-]+)\.md', skill))
-        self.assertEqual(links, {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'handoff-worktree'})
+        self.assertEqual(links, {'coordination', 'planning', 'handoff', 'handoff-prep', 'commit', 'verification', 'git-recovery', 'arc-visual-companion', 'limits', 'handoff-worktree', 'pair-collaboration'})
         for name in links:
             self.assertTrue((PAYLOAD / f'skill/references/{name}.md').is_file() or
                             (ROOT / f'shared/skill/references/{name}.md').is_file())
@@ -458,6 +459,11 @@ class ClaudePayloadTests(unittest.TestCase):
                 elif path == PAYLOAD / 'skill/references/planning.md':
                     local, common = _document_parts('claude', 'planning')
                     common = common.replace('managed worktree on Claude and Codex', '', 1)
+                    content = '\n'.join((local, common))
+                elif path == PAYLOAD / 'skill/references/pair-collaboration.md':
+                    # Only the shared support table names the platforms that can form a pair.
+                    local, common = _document_parts('claude', 'pair-collaboration')
+                    common = re.sub(r'(?m)(^## Support and fallback\n\n)(?:^\|.*\n)+', r'\1', common, count=1)
                     content = '\n'.join((local, common))
                 self.assertNotRegex(content, forbidden)
 

@@ -28,6 +28,7 @@ export interface ToolParams {
   input?: Record<string, unknown>;
   view?: StatusView;
   items?: unknown;
+  steps?: unknown;
 }
 
 interface RuntimeRequest {
@@ -42,7 +43,7 @@ interface RuntimeModule {
   executeWorkflowRequest(request: RuntimeRequest, options: {env: Record<string, string>}): Promise<unknown>;
 }
 
-type RuntimeLoader = (() => RuntimeModule | Promise<RuntimeModule>) & {loadedRuntimeHash?: () => string | null};
+export type RuntimeLoader<T = RuntimeModule> = (() => T | Promise<T>) & {loadedRuntimeHash?: () => string | null};
 export type ServerError = 'server_disabled' | 'platform_not_configured' | 'runtime_unavailable'
   | 'runtime_version_mismatch' | 'runtime_threw' | 'runtime_output_invalid' | 'management_unavailable' | 'management_threw';
 
@@ -68,6 +69,7 @@ interface ToolHandlerOptions {
   userHome: string;
   onCall?: ((event: ResponseMeta & {tool: string; platform: Platform}) => void) | null;
   observeWaitLimitMs?: Readonly<Record<Platform, number>>;
+  now?: () => number;
 }
 
 function defineTool(command: string,
@@ -111,6 +113,9 @@ export const TOOLS = Object.freeze([
   defineTool('cleanup-dispatches', {workflow: 'optional', input: 'optional'}),
   defineTool('start-host-service'),
   defineTool('ui-skills', {workflow: null, description: 'Prepare UI skill materials for an Implementer or final-mode Tester, or check the returned UI evidence. Read-only.'}),
+  defineTool('pair-open'),
+  defineTool('pair-status'),
+  defineTool('pair-control'),
   defineTool('handoff-record write', {workflow: null, slug: 'required'}),
   defineTool('handoff-record save-revision', {workflow: null, slug: 'required'}),
 ]);
@@ -121,6 +126,38 @@ export const STATUS_BATCH_TOOL = Object.freeze({
   name: 'arc_status_batch',
   description: 'Get status for 1–20 workflows. Use view "summary" (default), "compact" or "full".',
 } as const);
+
+const BATCH_MAX_STEPS = 10;
+export const BATCH_TOOLS: readonly string[] = Object.freeze([
+  'arc_handoff_record_write', 'arc_init', 'arc_record', 'arc_prepare', 'arc_result', 'arc_reconcile',
+  'arc_prepare_dispatch', 'arc_run_dispatch', 'arc_resume', 'arc_observe', 'arc_pair_open',
+]);
+
+export const BATCH_TOOL = Object.freeze({
+  name: 'arc_batch',
+  description: 'Run 1–10 ARC calls that are already decided, in order, and stop at the first one that is not allowed. ' +
+    'Use "$revision" as expectedRevision for the revision of the previous record step and "$dispatchId:<n>" for the dispatch that step n prepared. ' +
+    'If the response is lost or stopped.uncertain is true, check the state before you send only the remaining steps.',
+} as const);
+
+/** The time that the last started step may still need inside the longest host call. */
+const BATCH_LAST_STEP_MS = 15000;
+const MEASURED_WAIT_LIMITS = Object.values(OBSERVE_WAIT_LIMIT_MS).filter(limit => limit > 0);
+
+/** An unmeasured platform gets the shortest measured limit. */
+export function batchTimeLimitMs(platform: Platform) {
+  return (OBSERVE_WAIT_LIMIT_MS[platform] || Math.min(...MEASURED_WAIT_LIMITS)) - BATCH_LAST_STEP_MS;
+}
+
+export function batchInputSchema() {
+  return {
+    type: 'object' as const, additionalProperties: false as const, required: ['platform', 'cwd', 'workflow', 'steps'],
+    properties: {
+      platform: {enum: [...PLATFORMS]}, cwd: {type: 'string', minLength: 1}, workflow: {type: 'string'},
+      steps: {type: 'array', items: {type: 'object'}},
+    },
+  };
+}
 
 export function statusBatchInputSchema() {
   return {
@@ -219,6 +256,24 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
     nativeAgentId: {...SHORT, description: 'Required with event started only. Use the agent ID returned by the spawn; a placeholder such as pending is denied.'},
     uiEvidence: {type: 'object', description: 'Native UI dispatches with event completed only, where it is required.'},
   }),
+  arc_pair_open: inputGuide({
+    ...ROUTE, requestId: DISPATCH_ID, kind: {enum: ['task-fix', 'final-test-fix', 'review-fix', 'draft-questions', 'review-observation']}, recordMode: {enum: ['cooperative', 'pair-only']},
+    taskId: TEXT, delegatedBy: OBJECT, members: {type: 'array', items: OBJECT},
+  }, {
+    criteria: {type: 'array', items: OBJECT, description: 'Required for the fix kinds, not allowed for draft-questions and review-observation.'},
+    checks: {type: 'array', items: OBJECT, description: 'Required for the fix kinds and review-observation, not allowed for draft-questions.'},
+    allowedPaths: {type: 'array', items: TEXT, description: 'Worktree-relative paths. An existing directory ends with "/", a file does not. Required for the fix kinds, not allowed for draft-questions and review-observation.'},
+    findings: {type: 'array', items: OBJECT, description: 'Required for final-test-fix and review-fix: [{id, severity, verifyVia?}] with severity critical, high, medium or low. verifyVia is tester or direct, for a review-fix with recordMode pair-only.'},
+    references: {type: 'array', items: OBJECT, description: 'Required for draft-questions and review-observation: the approved documents as [{path, version, sha256}]. Empty only without an arc_architect answerer.'},
+    questionScope: {type: 'object', description: 'Required for draft-questions: {directories, web, checkIds}. directories are worktree-relative and not empty with an arc_scouter, web is a boolean, checkIds is []. Required for review-observation: directories is [], web is false and checkIds holds one or more IDs of checks.'},
+    limits: {type: 'object', description: 'Not allowed for review-observation.'}, previousPairId: TEXT,
+  }),
+  arc_pair_status: inputGuide({}, {
+    pairIds: {type: 'array', items: TEXT}, view: TEXT, waitMs: {type: 'integer', minimum: 0, maximum: 570000},
+  }),
+  arc_pair_control: inputGuide({
+    pairId: TEXT, requestId: DISPATCH_ID, action: {enum: ['pause', 'resume', 'attach', 'reissue_token', 'cancel']},
+  }, {role: TEXT, note: TEXT, extendMinutes: {type: 'integer', minimum: 1, maximum: 60}, dispatchId: DISPATCH_ID, agentId: TEXT}),
   arc_resume: inputGuide({...ROUTE, dispatchId: DISPATCH_ID, brief: {type: 'string'}}),
   arc_cancel: inputGuide({...ROUTE, dispatchId: DISPATCH_ID}),
   arc_cleanup_dispatches: inputGuide({
@@ -238,6 +293,15 @@ export const INPUT_GUIDES: Readonly<Record<string, InputGuide>> = Object.freeze(
   arc_handoff_record_write: inputGuide({content: TEXT}, {}, {open: true}),
   arc_handoff_record_save_revision: inputGuide({sourcePath: {type: 'string'}, contentHash: {type: 'string'}, name: {type: 'string'}}),
 });
+
+export function batchGuideSchema() {
+  const schema = batchInputSchema();
+  return {...schema, properties: {...schema.properties, steps: {
+    ...schema.properties.steps, minItems: 1, maxItems: BATCH_MAX_STEPS,
+    items: inputGuide({tool: {enum: [...BATCH_TOOLS]}, input: OBJECT}, {slug: TEXT, view: {enum: [...DECISION_VIEWS]}}),
+    description: 'Each input is the input of that tool. slug is only for arc_handoff_record_write.',
+  }}};
+}
 
 // Same schema as the checking one, with only properties.input replaced by the guide.
 export function guideSchema<T extends {properties: object}>(check: T, input: InputGuide | undefined): T {
@@ -259,8 +323,8 @@ export const RUNTIME_CORE_MODULES: readonly string[] = Object.freeze([
   'role-dispatch-policy.mjs', 'role-dispatch-store.mjs', 'role-bridge-args.mjs', 'role-observe.mjs',
   'role-supervisor.mjs', 'platform-registry.mjs', 'gemini-stream.mjs', 'grok-stream.mjs', 'grok-sandbox.mjs',
   'tool-access.mjs', 'host-native.mjs', 'host-path.mjs', 'host-service.mjs',
-  'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs', 'windows-sandbox.mjs',
-  'sandbox-command-server.mjs',
+  'native-host-service.mjs', 'ui-evidence.mjs', 'ui-skills.mjs', 'pair-store.mjs', 'pair-reference.mjs', 'pair-relay.mjs', 'pair-service.mjs',
+  'windows-sandbox.mjs', 'sandbox-command-server.mjs',
 ]);
 
 const HASH_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -339,20 +403,22 @@ export function readRuntimeCoreState(userHome: string): RuntimeCoreState {
   }
 }
 
-export function createRuntimeLoader(
-  {userHome, importModule = url => import(url as unknown as string)}:
-    {userHome: string; importModule?: (url: URL) => unknown},
+export function createRuntimeLoader<T = RuntimeModule>(
+  {userHome, entry = 'command', requiredExports = ['executeWorkflowRequest'], importModule = url => import(url as unknown as string)}:
+    {userHome: string; entry?: 'command' | 'pairService'; requiredExports?: readonly string[]; importModule?: (url: URL) => unknown},
 ) {
-  let runtime: Promise<RuntimeModule> | undefined;
+  let runtime: Promise<T> | undefined;
   let loadedHash: string | null = null;
   const load = () => {
     if (!runtime) {
-      const url = pathToFileURL(runtimeCorePaths(userHome).command);
+      const url = pathToFileURL(runtimeCorePaths(userHome)[entry]);
       loadedHash = readRuntimeCoreState(userHome).manifest?.runtimeHash ?? null;
       runtime = Promise.resolve().then(() => importModule(url)).then((module: unknown) => {
-        const runtimeModule = module as RuntimeModule;
-        if (typeof runtimeModule?.executeWorkflowRequest !== 'function') throw new TypeError('Missing executeWorkflowRequest export');
-        return runtimeModule;
+        const exported = module as Record<string, unknown> | undefined;
+        for (const name of requiredExports) {
+          if (typeof exported?.[name] !== 'function') throw new TypeError(`Missing ${name} export`);
+        }
+        return module as T;
       });
       runtime.catch(() => { runtime = undefined; loadedHash = null; });
     }
@@ -371,6 +437,34 @@ export function toolResponse(payload: object, {exitCode = null, serverError = nu
 
 export function serverFailure(code: ServerError, message: string) {
   return toolResponse({serverError: {code, message}}, {serverError: code});
+}
+
+// The published-core checks shared by the HTTP and pair servers.
+export function createCoreGuard<T>({userHome, readCore, runtimeLoader}: {
+  userHome: string; readCore: (userHome: string) => RuntimeCoreState; runtimeLoader: RuntimeLoader<T>;
+}) {
+  function check(packageVersion: unknown) {
+    const core = readCore(userHome);
+    if (core.state !== 'ready') return serverFailure('runtime_unavailable', 'The ARC runtime core is not available.');
+    const mismatch = () => serverFailure('runtime_version_mismatch',
+      'The ARC runtime core changed after this server started. Restart the ARC MCP server.');
+    if (core.manifest.packageVersion !== packageVersion) return mismatch();
+    const loadedHash = runtimeLoader.loadedRuntimeHash?.() ?? null;
+    if (loadedHash !== null && loadedHash !== core.manifest.runtimeHash) return mismatch();
+    return core;
+  }
+
+  async function load(packageVersion: unknown) {
+    const core = check(packageVersion);
+    if ('content' in core) return core;
+    try {
+      return {runtime: await runtimeLoader()};
+    } catch {
+      return serverFailure('runtime_unavailable', 'Unable to load the configured ARC runtime.');
+    }
+  }
+
+  return {check, load};
 }
 
 export function cliResult(exitCode: number, result: unknown) {
@@ -620,12 +714,140 @@ function parseStatusBatch({items, cwd}: ToolParams) {
   return {batch};
 }
 
+interface BatchStep {
+  tool: string;
+  input: Record<string, unknown>;
+  slug?: string;
+  view?: StatusView;
+}
+
+const REVISION_REFERENCE = '$revision';
+const REVISION_STEPS = ['arc_record', 'arc_prepare', 'arc_result', 'arc_reconcile'];
+const RECORD_STEPS = ['arc_init', ...REVISION_STEPS];
+const DISPATCH_STEPS = ['arc_run_dispatch', 'arc_resume', 'arc_observe'];
+const EXTERNAL_OPERATIONS = ['push', 'merge', 'deploy', 'publish'];
+/** Only a whole value is a reference. The same characters inside a longer text stay text. */
+const isReference = (value: string) => value === REVISION_REFERENCE || /^\$dispatchId(?::\S*)?$/.test(value);
+const preparedStep = (value: string) => {
+  const match = /^\$dispatchId:(0|[1-9]\d*)$/.exec(value);
+  return match ? Number(match[1]) : null;
+};
+
+/** Copies a JSON value and lets `change` replace each string. `place` is written as in `members[0].dispatchId`. */
+function mapStrings(value: unknown, change: (place: string, text: string) => unknown, place = ''): unknown {
+  if (typeof value === 'string') return change(place, value);
+  if (Array.isArray(value)) return value.map((item, index) => mapStrings(item, change, `${place}[${index}]`));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+    [key, mapStrings(item, change, place ? `${place}.${key}` : key)]));
+}
+
+/** What a reference at this place must be, or null when none may stand there. */
+function referenceAt(tool: string, place: string): 'revision' | 'dispatch' | null {
+  if (place === 'expectedRevision') return REVISION_STEPS.includes(tool) ? 'revision' : null;
+  if (place === 'dispatchId') return DISPATCH_STEPS.includes(tool) ? 'dispatch' : null;
+  if (tool === 'arc_pair_open') return /^members\[\d+\]\.dispatchId$/.test(place) ? 'dispatch' : null;
+  return tool === 'arc_result' && place === 'result.data.agentId' ? 'dispatch' : null;
+}
+
+function misplacedReference({tool, input}: BatchStep, earlier: readonly BatchStep[]) {
+  let problem: {place: string; expected: string} | null = null;
+  mapStrings(input, (place, value) => {
+    if (problem || !isReference(value)) return value;
+    const kind = referenceAt(tool, place), prepared = preparedStep(value);
+    if (kind === 'revision') {
+      if (value !== REVISION_REFERENCE || !earlier.some(step => RECORD_STEPS.includes(step.tool))) {
+        problem = {place, expected: '$revision after an earlier record step'};
+      }
+    } else if (kind === 'dispatch') {
+      if (prepared === null || earlier[prepared]?.tool !== 'arc_prepare_dispatch') {
+        problem = {place, expected: '$dispatchId:<n> of an earlier arc_prepare_dispatch step'};
+      }
+    } else problem = {place, expected: 'a value without $revision or $dispatchId'};
+    return value;
+  });
+  return problem as {place: string; expected: string} | null;
+}
+
+const operationOf = (step: BatchStep | undefined) => step?.tool === 'arc_prepare' ? step.input.operation : undefined;
+
+function parseBatch(steps: unknown) {
+  const invalid = (field: string, expected: string) => ({invalidFields: [{field, problem: 'invalid_value', expected}]});
+  if (!Array.isArray(steps) || steps.length < 1 || steps.length > BATCH_MAX_STEPS) return invalid('steps', '1-10 steps');
+  const batch: BatchStep[] = [];
+  const requestIds = new Set<string>();
+  for (const [index, item] of steps.entries()) {
+    const field = `steps[${index}]`;
+    if (!isRecord(item)) return invalid(field, 'object');
+    if (Object.keys(item).some(key => !['tool', 'input', 'slug', 'view'].includes(key))) {
+      return invalid(field, 'tool, input and optional slug and view');
+    }
+    const {tool: name, input, slug, view} = item;
+    const tool = typeof name === 'string' && BATCH_TOOLS.includes(name) ? toolsByName.get(name) : undefined;
+    if (!tool) return invalid(field + '.tool', 'one of ' + BATCH_TOOLS.join(', '));
+    if (!isRecord(input)) return invalid(field + '.input', 'object');
+    if (tool.slug ? typeof slug !== 'string' : Object.hasOwn(item, 'slug')) {
+      return invalid(field + '.slug', tool.slug ? 'string' : 'only for arc_handoff_record_write');
+    }
+    if (Object.hasOwn(item, 'view') && !(tool.view && tool.view.includes(view as StatusView))) {
+      return invalid(field + '.view', 'summary or full, only for ' + REVISION_STEPS.join(', '));
+    }
+    const step: BatchStep = {
+      tool: tool.name, input,
+      ...(typeof slug === 'string' ? {slug} : {}), ...(view === undefined ? {} : {view: view as StatusView}),
+    };
+    const misplaced = misplacedReference(step, batch);
+    if (misplaced) return invalid(`${field}.input.${misplaced.place}`, misplaced.expected);
+    if (typeof input.requestId === 'string') {
+      if (requestIds.has(input.requestId)) return invalid(field + '.input.requestId', 'unique request ID');
+      requestIds.add(input.requestId);
+    }
+    if (step.tool === 'arc_observe') {
+      if (input.event !== 'started' && input.event !== 'completed') return invalid(field + '.input.event', 'started or completed');
+      if (Object.hasOwn(input, 'waitMs')) return invalid(field + '.input.waitMs', 'no waitMs');
+    }
+    if (step.tool === 'arc_pair_open' && batch.some(({tool}) => tool === 'arc_pair_open')) {
+      return invalid(field + '.tool', 'one arc_pair_open');
+    }
+    const operation = operationOf(step), operationField = field + '.input.operation';
+    const afterAccept = operationOf(batch[0]) === 'accept';
+    if (typeof operation === 'string' && EXTERNAL_OPERATIONS.includes(operation)) {
+      return invalid(operationField, 'no push, merge, deploy or publish');
+    }
+    if (operation === 'accept' && index > 0) return invalid(operationField, 'accept only as the first step');
+    if (afterAccept && operation !== 'commit') return invalid(field, 'only a commit prepare after accept');
+    if (operation === 'commit' && (index !== steps.length - 1 || index > 0 && !(index === 1 && afterAccept))) {
+      return invalid(operationField, 'commit as the last step, alone or right after accept');
+    }
+    batch.push(step);
+  }
+  return {steps: batch};
+}
+
+const filled = (value: unknown) => Array.isArray(value) ? value.length > 0 : isRecord(value) && Object.keys(value).length > 0;
+
+/** Whether the preparation returned something that belongs into the brief of this role. */
+function needsBriefInput(result: Record<string, unknown>) {
+  const {toolAccess, toolAccessDefault: preset, toolAccessSuggestion, uiSkills} = result;
+  return isRecord(toolAccess) && filled(toolAccess.conditions) || filled(toolAccessSuggestion) ||
+    isRecord(uiSkills) && (uiSkills.delivery !== 'none' && filled(uiSkills) || filled(uiSkills.warnings)) ||
+    isRecord(preset) && preset.applied === false && preset.reason !== 'explicit_request';
+}
+
+const startsPrepared = ({tool, input}: BatchStep, index: number) => {
+  const reference = `$dispatchId:${index}`;
+  if (tool === 'arc_run_dispatch') return input.dispatchId === reference;
+  return tool === 'arc_pair_open' && Array.isArray(input.members) &&
+    input.members.some(member => isRecord(member) && member.dispatchId === reference);
+};
+
 export function createToolHandler({
   readConfig, userHome, loadRuntime,
   readCore = readRuntimeCoreState, onCall = null,
-  observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS,
+  observeWaitLimitMs = OBSERVE_WAIT_LIMIT_MS, now = Date.now,
 }: ToolHandlerOptions) {
-  const runtimeLoader = loadRuntime ?? createRuntimeLoader({userHome});
+  const runtimeLoader: RuntimeLoader = loadRuntime ?? createRuntimeLoader({userHome});
+  const guard = createCoreGuard({userHome, readCore, runtimeLoader});
   let statusPool: ReturnType<typeof createStatusPool> | undefined;
   let closing: Promise<void> | undefined;
   let retiring: Promise<void> = Promise.resolve();
@@ -637,30 +859,9 @@ export function createToolHandler({
     return {config};
   }
 
-  function checkConfiguredCore(packageVersion: unknown) {
-    const core = readCore(userHome);
-    if (core.state !== 'ready') return serverFailure('runtime_unavailable', 'The ARC runtime core is not available.');
-    const mismatch = () => serverFailure('runtime_version_mismatch',
-      'The ARC runtime core changed after this server started. Restart the ARC MCP server.');
-    if (core.manifest.packageVersion !== packageVersion) return mismatch();
-    const loadedHash = runtimeLoader.loadedRuntimeHash?.() ?? null;
-    if (loadedHash !== null && loadedHash !== core.manifest.runtimeHash) return mismatch();
-    return core;
-  }
-
-  async function loadConfiguredRuntime(packageVersion: unknown) {
-    const core = checkConfiguredCore(packageVersion);
-    if ('content' in core) return core;
-    try {
-      return {runtime: await runtimeLoader()};
-    } catch {
-      return serverFailure('runtime_unavailable', 'Unable to load the configured ARC runtime.');
-    }
-  }
-
   function loadStatusRuntime(packageVersion: unknown) {
-    if (loadRuntime) return loadConfiguredRuntime(packageVersion);
-    const core = checkConfiguredCore(packageVersion);
+    if (loadRuntime) return guard.load(packageVersion);
+    const core = guard.check(packageVersion);
     if ('content' in core) return core;
     if (closing) return serverFailure('runtime_unavailable', 'The ARC MCP server is closing.');
     if (statusPool?.runtimeHash !== core.manifest.runtimeHash) {
@@ -693,20 +894,65 @@ export function createToolHandler({
     return cliResult(0, {view, items});
   }
 
-  async function execute(toolName: string, params: ToolParams) {
+  async function executeBatch(params: ToolParams): Promise<ReturnType<typeof toolResponse>> {
+    const startedAt = now(), limitMs = batchTimeLimitMs(params.platform);
+    const parsed = parseBatch(params.steps);
+    if ('invalidFields' in parsed) {
+      return cliResult(2, {
+        workflowId: params.workflow ?? null, decision: 'deny', reasonCode: 'invalid_request',
+        message: 'Invalid batch steps.', invalidFields: parsed.invalidFields,
+      });
+    }
+    const {steps} = parsed;
+    const done: Record<string, unknown>[] = [];
+    const finish = (exitCode: number, stopped: {index: number; reason: string; uncertain: boolean} | null) => cliResult(exitCode, {
+      decision: exitCode === 0 ? 'allow' : exitCode === 2 ? 'deny' : 'hold',
+      steps: done, stopped, notRun: steps.map((_step, index) => index).slice(done.length),
+    });
+    let revision: unknown;
+    const dispatchIds = new Map<number, unknown>();
+    for (const [index, {tool, input, ...options}] of steps.entries()) {
+      if (index > 0 && now() - startedAt > limitMs) return finish(3, {index, reason: 'time_limit', uncertain: false});
+      const resolved = mapStrings(input, (_place, value) => {
+        if (!isReference(value)) return value;
+        return value === REVISION_REFERENCE ? revision : dispatchIds.get(preparedStep(value)!);
+      }) as Record<string, unknown>;
+      const response = await execute(tool, {
+        platform: params.platform, cwd: params.cwd, workflow: params.workflow, input: resolved, ...options,
+      });
+      const payload = JSON.parse(response.content[0].text) as Record<string, unknown>;
+      done.push({index, tool, ...payload});
+      if (response.isError) return finish(1, {index, reason: 'server_error', uncertain: true});
+      const exitCode = payload.exitCode as number, result = payload.result as Record<string, unknown>;
+      if (exitCode !== 0 || result.decision !== 'allow') {
+        return finish(exitCode || 3, {index, reason: 'step_not_allowed', uncertain: exitCode === 1});
+      }
+      if (RECORD_STEPS.includes(tool)) revision = result.revision;
+      if (tool === 'arc_prepare_dispatch') {
+        dispatchIds.set(index, result.dispatchId);
+        if (needsBriefInput(result) && steps.slice(index + 1).some(step => startsPrepared(step, index))) {
+          return finish(3, {index: index + 1, reason: 'brief_input_required', uncertain: false});
+        }
+      }
+    }
+    return finish(0, null);
+  }
+
+  async function execute(toolName: string, params: ToolParams): Promise<ReturnType<typeof toolResponse>> {
     const configured = configuredPlatform(params.platform);
     if ('content' in configured) return configured;
     const {config} = configured;
     if (toolName === STATUS_BATCH_TOOL.name) return executeStatusBatch(params, config);
+    if (toolName === BATCH_TOOL.name) return executeBatch(params);
     const tool = toolsByName.get(toolName);
     if (!tool) throw new RangeError(`Unknown ARC MCP tool: ${toolName}`);
 
     const waitMs = params.input?.waitMs;
     const limitMs = observeWaitLimitMs[params.platform];
-    if (toolName === 'arc_observe' && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
-      return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for observe with waitMs > ${limitMs}.`, {limitMs});
+    if ((toolName === 'arc_observe' || toolName === 'arc_pair_status') && Number.isInteger(waitMs) && (waitMs as number) > limitMs) {
+      return deny(params, 'mcp_long_wait_unsupported', `Use the CLI path for ${tool.command} with waitMs > ${limitMs}.`, {limitMs});
     }
-    const loaded = await loadConfiguredRuntime(config.packageVersion);
+    const loaded = await guard.load(config.packageVersion);
     if ('content' in loaded) return loaded;
     const response = await runRuntime(loaded.runtime, {
       command: tool.command,

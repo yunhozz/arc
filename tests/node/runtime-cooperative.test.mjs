@@ -381,7 +381,7 @@ test('staleRevisionHolds: stale input never changes stored evidence',async t=>{
 });
 test('storeFailureNeverEmitsAllow: lock conflicts and injected durable write failure preserve original state',async t=>{
  const f=await start(t);const before=await fs.readFile(f.statePath,'utf8');await fs.writeFile(f.statePath+'.lock','unrecovered');
- await assert.rejects(api.runCooperativeCommand({...f.args,command:'record',input:record('locked',0)}),/exist|lock/i);assert.equal(await fs.readFile(f.statePath,'utf8'),before);await fs.unlink(f.statePath+'.lock');
+ await assert.rejects(api.runCooperativeCommand({...f.args,command:'record',input:record('locked',0),lockWaitMs:0}),/exist|lock/i);assert.equal(await fs.readFile(f.statePath,'utf8'),before);await fs.unlink(f.statePath+'.lock');
  await assert.rejects(api.runCooperativeCommand({...f.args,command:'record',input:record('failed',0),storage:{rename:async()=>{throw Error('durability failure');}}}),/durability failure/);
  assert.equal(await fs.readFile(f.statePath,'utf8'),before);
 });
@@ -1532,4 +1532,81 @@ test('status tolerates changed final fingerprint after final Tester follow-up co
  state.findings.push({id:'final',origin:'final-test',status:'open',source:'operator-attested'});
  await f.writeState(state);
  assert.deepEqual((await status()).ruleIds,['cooperative.verification-stale']);
+});
+
+const taskHash='sha256:'+'a'.repeat(64),contentHash='sha256:'+'c'.repeat(64);
+const delegation={pairId:'pair-0123456789ab',seq:2,generation:1,recorder:'pair-relay',delegatedBy:{actorId:'operator',messageRef:'user:approve'}};
+async function delegatedWorkflow(t){
+ const f=await committedWorkflow(t),state=await f.readState(),code=path.join(f.cwd,'code.mjs');
+ state.revision=2;
+ state.tasks[1].requiredChecks.push({...state.tasks[1].requiredChecks[0],args:['second']});
+ state.intents.push({requestId:'assign2',operation:'assign-agent',taskId:'T2',status:'succeeded',fingerprint:taskHash,correlation:'c2',paths:[code],target:state.target});
+ state.assignments.push({intentId:'assign2',taskId:'T2',agentId:'impl-2',status:'active',source:'operator-attested',identityVerified:false});
+ await f.writeState(state);
+ const actor={id:'operator',role:'orchestrator'},tester={id:'test-2',role:'tester'},descriptors=state.tasks[1].requiredChecks;
+ const readChanges=async()=>({tasks:{T1:taskHash,T2:taskHash,T3:taskHash},final:taskHash,content:{tasks:{T2:contentHash}}});
+ const run=async(command,input,extra={})=>api.runCooperativeCommand({...f.args,readChanges,delegation,command,input:{actor,expectedRevision:(await f.readState()).revision,...input},...extra});
+ const prepare=(requestId,index,findingIds)=>run('prepare',{requestId,operation:'check',taskId:'T2',arguments:{scope:'task',actor:tester,descriptor:descriptors[index],changeFingerprint:taskHash,...(findingIds?{findingIds}:{})}});
+ const result=(intentId,index,status,verdict,extra={},over={})=>run('result',{requestId:'result:'+intentId,intentId,result:{status,messageRef:'pair:2',data:{actor:tester,descriptor:descriptors[index],scope:'task',taskId:'T2',changeFingerprint:taskHash,verdict},...extra},...over});
+ return {...f,run,prepare,result};
+}
+
+test('a cancelled check closes its intent without a check or finding',async t=>{
+ const f=await delegatedWorkflow(t);assert.equal((await f.prepare('k1',0)).decision,'allow');
+ const closed=await f.result('k1',0,'cancelled','unverified',{notExecutedEvidence:{messageRef:'pair:2'}});
+ assert.equal(closed.decision,'allow',closed.reason);
+ const state=await f.readState();
+ assert.equal(state.intents.at(-1).status,'cancelled');assert.equal(state.checks.length,1);assert.deepEqual(state.findings,[]);assert.deepEqual(state.unresolved,[]);
+ assert.equal((await f.prepare('k1-again',0)).decision,'allow');
+});
+
+test('two passing checks prepared together both close the same finding',async t=>{
+ const f=await delegatedWorkflow(t);await f.prepare('k1',0);await f.result('k1',0,'failed','unmet');
+ await f.run('record',{requestId:'fix-1',evidence:{kind:'finding',messageRef:'pair:3',data:{action:'resolve',id:'k1:failure',actor:{id:'impl-2',role:'implementer'},changeFingerprint:taskHash}}});
+ assert.equal((await f.prepare('k1b',0,['k1:failure'])).decision,'allow');assert.equal((await f.prepare('k2b',1,['k1:failure'])).decision,'allow');
+ assert.equal((await f.result('k1b',0,'succeeded','proven')).decision,'allow');assert.equal((await f.result('k2b',1,'succeeded','proven')).decision,'allow');
+ const state=await f.readState();
+ assert.equal(state.findings[0].status,'closed');assert.equal(state.findings[0].contentFingerprint,contentHash);
+ assert.equal(state.checks.at(-1).contentFingerprint,contentHash);assert.deepEqual(state.unresolved,[]);
+});
+
+test('delegation is audited and a stale delegated result changes nothing',async t=>{
+ const f=await delegatedWorkflow(t);await f.prepare('k1',0);
+ assert.deepEqual((await f.readState()).audit.at(-1).delegation,delegation);
+ const before=await fs.readFile(f.statePath);
+ const stale=await f.result('k1',0,'succeeded','proven',{},{expectedRevision:1});
+ assert.deepEqual([stale.decision,stale.ruleIds],['hold',['cooperative.revision']]);assert.deepEqual(await fs.readFile(f.statePath),before);
+});
+
+test('delegation covers only checks and finding resolution of its own actor',async t=>{
+ const f=await delegatedWorkflow(t),before=await fs.readFile(f.statePath);
+ await assert.rejects(f.run('prepare',{requestId:'a1',operation:'accept',taskId:'T2',arguments:{}}),/Delegation/);
+ await assert.rejects(f.run('record',{requestId:'n1',evidence:{kind:'note',messageRef:'m',data:{text:'x'}}}),/Delegation/);
+ await assert.rejects(f.run('prepare',{requestId:'k9',actor:{id:'other',role:'orchestrator'},operation:'check',taskId:'T2',arguments:{}}),/Delegation/);
+ await assert.rejects(f.run('prepare',{requestId:'k9',delegation,operation:'check',taskId:'T2',arguments:{}},{delegation:undefined}));
+ await assert.rejects(f.result('assign2',0,'succeeded','proven'),/Delegation/);
+ assert.deepEqual(await fs.readFile(f.statePath),before);
+});
+
+test('state validation rejects malformed delegated audit and content fingerprints',async t=>{
+ const f=await delegatedWorkflow(t),state=await f.readState();
+ const invalidEntries=[
+  ['audit',{delegation:{...delegation,seq:0}},/delegation/],
+  ['checks',{source:'operator-attested',contentFingerprint:'invalid'},/content fingerprint/],
+  ['findings',{source:'operator-attested',contentFingerprint:null},/content fingerprint/],
+ ];
+ for(const [key,entry,error] of invalidEntries){
+  assert.throws(()=>schema.validateCooperativeState({...state,[key]:[...state[key],entry]}),error);
+ }
+});
+
+test('a state lock is awaited for a bounded time',async t=>{
+ const f=await delegatedWorkflow(t),lock=f.statePath+'.lock';
+ await fs.writeFile(lock,'');
+ const release=new Promise(resolve=>setTimeout(resolve,200)).then(()=>fs.unlink(lock));
+ try{assert.equal((await f.prepare('k1',0)).decision,'allow');}
+ finally{await release;}
+ await fs.writeFile(lock,'');
+ await assert.rejects(f.run('prepare',{requestId:'k2',operation:'check',taskId:'T2',arguments:{}},{lockWaitMs:100}),{code:'EEXIST'});
+ await fs.unlink(lock);
 });

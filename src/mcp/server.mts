@@ -15,7 +15,7 @@ import type {ManagementApi} from './management.mjs';
 import {PLATFORMS, mcpPaths, pickEnv, readMcpConfig, readToken} from './config.mjs';
 import type {McpConfig} from './config.mjs';
 import {
-  INPUT_GUIDES, STATUS_BATCH_TOOL, TOOLS, createToolHandler,
+  BATCH_TOOL, INPUT_GUIDES, STATUS_BATCH_TOOL, TOOLS, batchGuideSchema, batchInputSchema, createToolHandler,
   guideSchema, statusBatchInputSchema, toolGuideSchema, toolInputSchema,
 } from './tools.mjs';
 import type {ToolParams} from './tools.mjs';
@@ -232,6 +232,7 @@ export async function startArcMcpServer({
       name: tool.name, description: tool.description, schema: toolInputSchema(tool), guide: toolGuideSchema(tool), handle: handleTool,
     })),
     {...STATUS_BATCH_TOOL, schema: batchSchema, guide: batchGuide, handle: handleTool},
+    {...BATCH_TOOL, schema: batchInputSchema(), guide: batchGuideSchema(), handle: handleTool},
     ...MANAGEMENT_TOOLS.map(tool => ({
       name: tool.name, description: tool.description, schema: tool.inputSchema,
       guide: guideSchema(tool.inputSchema, tool.inputGuide), handle: handleManagement,

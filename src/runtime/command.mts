@@ -6,6 +6,7 @@ import {absolute,validateWorkflowId} from './scope.mjs';
 import {saveRevisionCopy,writeHandoffRecord} from './handoff-record.mjs';
 import {prepareRoleDispatch,routingStatus,invalidRoutingRequest,cleanupDispatches,assignmentProblems,uiSkillsRequest} from './role-routing.mjs';
 import {shapeStartHostServiceResult,startNativeHostServices} from './native-host-service.mjs';
+import {PAIR_COMMANDS,controlPair,openPair,pairInputProblems,pairMemberEnded,pairStatus} from './pair-service.mjs';
 import {runBridgeDispatch,recordRoleObservation,resumeRoleDispatch,cancelRoleDispatch,heldRoutingResult,observationProblems} from './role-bridge.mjs';
 // Command input JSON and the workflow or dispatch records built from it.
 type Dict=Record<string,any>;
@@ -65,7 +66,7 @@ async function executeHandoffRecord(command:string,request:WorkflowRequest):Prom
  }
 }
 
-function routingOptions(args:string[]){
+function routingOptions(command:string,args:string[]){
  const options:Dict={},problems:Problem[]=[];
  const add=(field:string,problem:string,expected:string)=>problems.push({field,problem,expected});
  for(let i=0;i<args.length;i+=2){
@@ -81,7 +82,7 @@ function routingOptions(args:string[]){
   }
  }
  const cwd=options['--cwd'],workflow=options['--workflow'],input=options['--input'];
- const {workflowId,problems:fieldProblems}=routingFields('observe',cwd,workflow);
+ const {workflowId,problems:fieldProblems}=routingFields(command,cwd,workflow);
  problems.push(...fieldProblems);
  if(input===undefined)add('input','missing','-');
  else if(input!=='-')add('input','invalid_value','-');
@@ -131,7 +132,8 @@ export async function executeWorkflowRequest(request:WorkflowRequest,options?:{e
   const {command,cwd,input,slug}=request;
   const handoffCommand=HANDOFF_RECORD_COMMANDS.find(name=>command===`handoff-record ${name}`);
   if(handoffCommand)return executeHandoffRecord(handoffCommand,request);
-  isRouting=isRoutingCommand(command);
+  const pairCommand=(PAIR_COMMANDS as readonly string[]).includes(command);
+  isRouting=isRoutingCommand(command)||pairCommand;
   if(!isRouting&&!isCooperativeCommand(command))throw Error('Expected workflow command');
   shape=resultShape(command);
   const env=options?.env??process.env;
@@ -148,6 +150,12 @@ export async function executeWorkflowRequest(request:WorkflowRequest,options?:{e
    const objectInput=input&&typeof input==='object'&&!Array.isArray(input);
    if(!objectInput&&command!=='cleanup-dispatches')return denyRoutingInput(workflowId,[{field:'input',problem:'invalid_value',expected:'one JSON object on stdin'}],shape);
    const context={cwd:cwd as string,userHome:os.homedir(),env,workflowId,hostPlatform:input?.hostPlatform,executionEnvironment:input?.executionEnvironment};
+   if(pairCommand){
+    const problems=pairInputProblems(command,input);
+    if(problems.length)return denyRoutingInput(workflowId,problems,shape);
+    const handler=command==='pair-open'?openPair:command==='pair-control'?controlPair:pairStatus;
+    return response({workflowId,...await handler({context,input})},shape);
+   }
    if(command==='ui-skills')return response(await uiSkillsRequest({context,input}),shape);
    const keys=Object.keys(input??{}),allowed=({'routing-status':[['hostPlatform','executionEnvironment'],[]],'prepare-dispatch':[['hostPlatform','executionEnvironment','role','expectedRevision','requestId','taskId'],['allowedPaths','toolAccess','planRef','mode','finalScope','uiSurfaces']],'run-dispatch':[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],observe:[['hostPlatform','executionEnvironment','dispatchId'],['waitMs','event','nativeAgentId','uiEvidence']],resume:[['hostPlatform','executionEnvironment','dispatchId','brief'],[]],cancel:[['hostPlatform','executionEnvironment','dispatchId'],[]],'start-host-service':[['hostPlatform','executionEnvironment','dispatchId'],[]],'cleanup-dispatches':[['hostPlatform','executionEnvironment','approvalRef','dispatches'],[]]} as Record<string,string[][]>)[command];
    const missing=objectInput?allowed[0].filter(key=>!Object.hasOwn(input,key)):[];
@@ -182,6 +190,10 @@ export async function executeWorkflowRequest(request:WorkflowRequest,options?:{e
      :nativeStart?await startNativeHostServices({context,dispatchId:input.dispatchId})
      :await cancelRoleDispatch({context,dispatchId:input.dispatchId});
    }
+   if(command==='cancel'&&result.decision==='allow'||observation&&['failed','cancelled'].includes(observation.event)&&result.routeStatus===observation.event){
+    // Record the member end even when the lease was already terminal.
+    await pairMemberEnded({context,dispatchId:input.dispatchId}).catch(()=>{});
+   }
    result={workflowId,...result};
   }else{
    workflowId=typeof request.workflowId==='string'?request.workflowId:undefined;
@@ -206,12 +218,12 @@ const unsupportedCliCommand:WorkflowResponse={
 export async function runWorkflowCommand(args:string[],io:CommandIo={}){
  const output=io.output??process.stdout;
  const [command,...rest]=args;
- if(command!=='observe')return writeResponse(output,unsupportedCliCommand);
+ if(command!=='observe'&&command!=='pair-status')return writeResponse(output,unsupportedCliCommand);
  const env=io.env??process.env;
  let workflowId:string|null=null;
  try{
   if(env.ARC_BRIDGE_CHILD)return writeResponse(output,await executeWorkflowRequest({command,cwd:undefined},{env}));
-  const parsed=routingOptions(rest);
+  const parsed=routingOptions(command,rest);
   workflowId=parsed.workflowId;
   if(parsed.problems.length)return writeResponse(output,denyRoutingInput(workflowId,parsed.problems,unshaped));
   const rawInput=io.input??fs.readFileSync(0,'utf8');
@@ -219,7 +231,7 @@ export async function runWorkflowCommand(args:string[],io:CommandIo={}){
   try{input=JSON.parse(rawInput);}catch(error){
    if(!(error instanceof SyntaxError))throw error;
   }
-  if(input&&typeof input==='object'&&Object.hasOwn(input,'event'))return writeResponse(output,unsupportedCliCommand);
+  if(command==='observe'&&input&&typeof input==='object'&&Object.hasOwn(input,'event'))return writeResponse(output,unsupportedCliCommand);
   return writeResponse(output,await executeWorkflowRequest({command,cwd:parsed.cwd,workflowId:parsed.workflow,input},{env}));
  }catch(error){
   return writeResponse(output,commandFailure(error,workflowId,true,unshaped));

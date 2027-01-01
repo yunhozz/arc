@@ -40,6 +40,9 @@ test('AC-P1 has no platform hardcoding outside the line-scoped allowlist', () =>
         && line === "const v1Platforms = Object.freeze(['codex', 'claude']);") continue;
       // T1 limit table: per-platform measured values cannot be derived from the registry (spec 5.10).
       if (filename === 'lib/mcp/tools.mjs' && line.startsWith('export const OBSERVE_WAIT_LIMIT_MS = Object.freeze({')) continue;
+      // Pair platforms: the spec limits pairs to these two platforms and no registry capability expresses it.
+      if (['lib/runtime/pair-service.mjs', 'shared/skill/runtime/pair-service.mjs'].includes(filename)
+        && line === "const PAIR_PLATFORMS = ['claude', 'codex'];") continue;
       for (const [id, pattern] of patterns) if (pattern.test(line)) violations.push(`${filename}:${index + 1} ${id}: ${line}`);
     }
   }

@@ -149,3 +149,18 @@ test('composite install publishes with only local auth rechecks despite app-serv
  assert.deepEqual(records.filter(x=>x.event).map(x=>x.event),['start','login-status','login-status']);
  assert.equal(fs.readdirSync(codexHome).filter(x=>x.startsWith('logs_2.sqlite-wal.')).length,1);
 });
+
+test('full removal names the open pair records it keeps and still succeeds',async t=>{
+ const {pairRecord}=await import('./pair-fixtures.mjs'),{createPairRecord}=await import('../../lib/runtime/pair-store.mjs');
+ for(const [name,over,kept] of [['open',{},true],['ended',{state:'passed',endReason:'verified'},false],['none',null,false]]){
+  const ctx=context(t),pairs=path.join(ctx.userHome,'.arc','pairs');
+  assert.equal((await api.executeOperation(ctx,await api.prepareOperation(ctx,{kind:'install',target:'codex',language:'en'}))).code,0);
+  if(over)await createPairRecord(ctx.userHome,pairRecord(over));
+  const result=await api.executeOperation(ctx,await api.prepareOperation(ctx,{kind:'uninstall',target:'codex',removeCli:false}));
+  assert.equal(result.code,0,name);
+  assert.equal(result.results[0].error??null,null,name);
+  assert.equal(fs.existsSync(pairs),kept,name);
+  assert.equal(result.results[0].residualPaths.includes(pairs),kept,name);
+  assert.deepEqual((result.messages??[]).filter(message=>message.includes('Pair records')),kept?[`Pair records kept because a pair is open or its record is incomplete: ${pairs}`]:[],name);
+ }
+});

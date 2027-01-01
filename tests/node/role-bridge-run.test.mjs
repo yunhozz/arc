@@ -10,7 +10,7 @@ import os from 'node:os';
 import {EventEmitter} from 'node:events';
 import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import childProcess, {spawn, spawnSync} from 'node:child_process';
+import childProcess, {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {CLAUDE_TARGET, claudeTargetOptions, codexAlias} from './fixtures/bridge-claude-target.mjs';
 import {createRoutingFixture, fakeCliFile, FAKE_CODEX_APP_SERVER, fixturePidFile, installScriptCli, mkdirOwned, supervisorProbe, withDiagnostics, writeOwned} from './role-fixtures.mjs';
 import {snapshotWorktree} from '../../lib/runtime/role-observe.mjs';
@@ -23,7 +23,7 @@ import {runBridgeDispatch, resumeRoleDispatch, recordRoleObservation, cancelRole
 import {bridgeChildEnvironment, buildBridgeInvocation, prepareCommandTool, readJobRecord, runSupervisor, startSupervisor, processAlive, processStartTime, terminateRecordedJob} from '../../lib/runtime/role-supervisor.mjs';
 import {JOB_NAME_CONFLICT_EXIT, createJobName, loadRuntimeNative, jobOpen, jobProcessIds, jobTerminate, launcherInvocation, processTable, resolveRuntimeExecutable} from '../../lib/runtime/host-native.mjs';
 import {executeWorkflowRequest, runWorkflowCommand} from '../../lib/runtime/command.mjs';
-import {argsDigest, parseCompositeProfile, windowsSandboxArgs, windowsSandboxRequest} from '../../lib/runtime/role-bridge-args.mjs';
+import {argsDigest, bridgeTools, parseCompositeProfile, windowsSandboxArgs, windowsSandboxRequest} from '../../lib/runtime/role-bridge-args.mjs';
 import {COMMAND_TOOL_NAME, readCommandPolicy} from '../../lib/runtime/sandbox-command-server.mjs';
 import * as scratchApi from '../../lib/runtime/tool-access.mjs';
 import {startHostService} from '../../lib/runtime/host-service.mjs';
@@ -33,7 +33,7 @@ const RESUME_PREAMBLE = 'ARC resume: temporary paths from earlier segments may b
 const TERMINAL = ['completed', 'failed', 'cancelled'];
 const SECRET = 'sk-test-SECRET-0123456789abcdef';
 const REAL_PS_SKIP = 'real ps unavailable (sandbox/PATH): identity tests use tests/fixtures/bin/ps stub';
-const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 1000, lockRetryMs: 30000, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
+const policyWith = (over = {}) => ({...DEFAULT_POLICY, probeTimeoutMs: 10000, lockRetryMs: 30000, ...over, gates: {...DEFAULT_POLICY.gates, ...over.gates}});
 const windowsPolicy = policyWith({gates: {GW1: 'pass'}});
 function windowsCheck(result = {ok: true, durationMs: 1, checks: {}}) {
   const calls = [];
@@ -357,6 +357,19 @@ test('run-dispatch starts a detached supervisor and reaches completed with resul
   assert.ok(await waitDead(lease.supervisor.pid), 'supervisor exits after the terminal write');
 });
 
+test('Codex bridge disables arc-pair registered in the dispatch home', {skip: DETACHED_CODEX_SKIP}, async t => {
+  const f = await setup(t);
+  await fs.writeFile(path.join(f.codexHome, 'config.toml'), '[mcp_servers.arc-pair]\ncommand = "node"\n');
+  await f.codex.setScenario(codexOk(f, 1));
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  assert.equal((await run(f, dispatchId)).routeStatus, 'starting');
+  const done = await settle(f, dispatchId);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
+  const [{argv}] = await records(f.codex);
+  assert.ok(argv.includes('mcp_servers.arc-pair.enabled=false'));
+  assert.ok(!argv.includes('mcp_servers.arc.enabled=false'));
+});
+
 test('run-dispatch denies non-reserved, native, empty, non-string and 262145-byte briefs; accepts exactly 262144 bytes', async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex'}});
   await f.codex.setScenario(codexOk(f, 2));
@@ -414,7 +427,7 @@ test('Claude init with extra tool kills the child group and records failed permi
   const f = await claudeSetup(t);
   subject.f = f;
   const probe = subject.supervisor = supervisorProbe(f.base);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit([...claudeTools(f, 'scouter'), 'Bash'])], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit([...bridgeTools(claudeTools(f, 'scouter')), 'Bash'])], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   await run(f, prepared.dispatchId, undefined, probe);
   const done = await settle(f, prepared.dispatchId);
@@ -428,7 +441,7 @@ test('Claude init with extra tool kills the child group and records failed permi
 
 test('Claude init model mismatch fails model_effort_mismatch; alias haiku with claude-haiku-5-5 completes with model runtime-observed', async t => {
   const f = await claudeSetup(t);
-  const tools = claudeTools(f, 'scouter');
+  const tools = bridgeTools(claudeTools(f, 'scouter'));
   await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(tools, {model: 'claude-sonnet-5-1'})], hang: true});
   const bad = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   await run(f, bad.dispatchId);
@@ -447,9 +460,22 @@ test('Claude init model mismatch fails model_effort_mismatch; alias haiku with c
   assert.equal(await fs.readFile(done.resultPath, 'utf8'), 'claude done');
 });
 
+test('Claude scouter bridge completes with the usual init tools when its profile includes the pair tools', async t => {
+  const f = await claudeSetup(t);
+  const tools = bridgeTools(claudeTools(f, 'scouter'));
+  assert.deepEqual(claudeTools(f, 'scouter'), ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+  await f.claude.setScenario({events: [claudeInit(tools), claudeResult()], writes: [transcript(f)]});
+  const {dispatchId} = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
+  assert.equal((await run(f, dispatchId)).routeStatus, 'starting');
+  const done = await settle(f, dispatchId);
+  assert.equal(done.routeStatus, 'completed', JSON.stringify(done.reasons));
+  const [{argv}] = await records(f.claude);
+  assert.equal(argv[argv.indexOf('--tools') + 1], 'Read,Grep,Glob,WebFetch,WebSearch');
+});
+
 test('missing transcript effort completes with effort unverified and supportStatus unverified', async t => {
   const f = await claudeSetup(t);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()]});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter'))), claudeResult()]});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   await run(f, prepared.dispatchId);
   const done = await settle(f, prepared.dispatchId);
@@ -790,6 +816,127 @@ test('auth, model and effort error streams classify to distinct failed reasons; 
   assert.deepEqual(codes(await settle(f, odd.dispatchId)), ['execution_failed']);
 });
 
+const CODEX_ONLY = {skip: process.platform === 'win32' && 'feeds Codex JSONL streams and exit codes'};
+/** Runs one planner dispatch in this process and returns everything that it left behind. */
+async function runWithStderr(f, n, scenario, {brief = 'x', ...options} = {}) {
+  await f.codex.setScenario(codexOk(f, n, scenario));
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  const started = await run(f, dispatchId, brief, {startSupervisor: startInProcess(f)});
+  await runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, heartbeatMs: 100, ...options});
+  const observed = await settle(f, dispatchId), dir = dirOf(f, dispatchId);
+  const texts = {started: JSON.stringify(started), observed: JSON.stringify(observed)};
+  for (const file of [...await listFiles(dir), ...await listFiles(dispatchDirectory(f.claudeHome))]) texts[file] = await fs.readFile(file, 'utf8');
+  const recordFile = path.join(dir, 'record.json');
+  return {observed, texts, recordFile, record: JSON.parse(texts[recordFile])};
+}
+const LAST_MESSAGE_ERROR = 'Error: Failed to write last message file "/tmp/run/result.md"\n\nCaused by:\n    output path was replaced';
+
+test('a failed bridge keeps the end of its stderr in record.json only', CODEX_ONLY, async t => {
+  const f = await setup(t);
+  const {observed, texts, recordFile, record} = await runWithStderr(f, 101, {exitCode: 1, stderr: LAST_MESSAGE_ERROR + '\n'});
+  assert.deepEqual([observed.routeStatus, codes(observed)], ['failed', ['execution_failed']]);
+  assert.deepEqual([record.state, record.reasons, record.exit], ['failed', ['execution_failed'], {code: 1, signal: null}]);
+  assert.equal(record.cliError, LAST_MESSAGE_ERROR);
+  if (process.platform !== 'win32') assert.equal(await mode(recordFile), 0o600);
+  for (const [name, text] of Object.entries(texts)) if (name !== recordFile) assert.equal(/cliError|output path was replaced/.test(text), false, name);
+});
+
+test('cliError hides every secret form, also when control characters split it', CODEX_ONLY, async t => {
+  const f = await setup(t), pair = 'pair-0123456789ab.' + 'Qx7_'.repeat(10) + 'abc', uuid = '01a1c596-43f9-77a0-b0bb-000000000101';
+  const env = {MY_API_KEY: 'env$key value', my_token: 'envtoken/1', A_SECRET: 'envsecret/2', DB_PASSWORD: 'env"pass\\3', X_CREDENTIAL: 'envcred line1\nenvcred line2', PROXY_AUTH: 'envauth/5', OPEN_TOKEN: '9envopen!12'};
+  Object.assign(f.env, env, {SHORT_KEY: 'Caused'});
+  const lines = {
+    ...Object.fromEntries(Object.entries(env).map(([name, value]) => [name, [`seen ${value} end`, value]])),
+    credentialLine: ['  envcred line2', 'envcred line2'],
+    envJson: [`{"m":${JSON.stringify(env.DB_PASSWORD)}}`, JSON.stringify(env.DB_PASSWORD).slice(1, -1)],
+    envOpen: ['bad \x1b[9envopen!12 end', 'open!12'],
+    envAnsi: ['seen env$k\x1b[31mey val\x1b[0mue end', 'ey val'],
+    pair: [`pair ${pair}`, pair], bearer: ['Bearer be.arer/1', 'be.arer/1'], basic: ['basic dTpw', 'dTpw'],
+    bearerAnsi: ['Bearer \x1b[1mbea\x1b[0mansi/2', 'ansi/2'],
+    assigned: ['client_secret=assign/1 rest', 'assign/1'], header: ['X-Api-Key: head er/2', 'er/2'], json: ['{"authToken":"js on/3","a":1}', 'js on/3'],
+    escaped: ['"{\\"password\\":\\"esc aped/4\\"}"', 'esc aped/4'], quoted: ["password = 'quo ted/5'", 'quo ted/5'], multiline: ['token: "mul/6\nti/7"', 'ti/7'],
+    pem: ['PRIVATE_KEY=-----BEGIN KEY-----\nMII/pem8\n-----END KEY-----', 'MII/pem8'], nameAnsi: ['pass\x1b[1mword\x1b[0m: \x1b[2mcolor ed/9\x1b[0m', 'ed/9'],
+    list: ['"tokens": [\n  "li st/10"\n]', 'li st/10'], block: ['api_key: |\n  first/11\n  blo ck/11', 'blo ck/11'], array: ['tokens = ["a", "arr ay/12"]', 'arr ay/12'],
+    user: ['https://us.er:pa.ss@host.test/a', 'pa.ss'], query: ['GET https://host.test/b?code=que.ry', 'que.ry'],
+    sk: ['key sk-ab1', 'sk-ab1'], skReturn: ['loading\rsk-cr4', 'sk-cr4'], skAnsi: ['got sk-ab\x1b[32mcd-ansi3', 'cd-ansi3'],
+    long: ['id ' + 'aB3_'.repeat(8), 'aB3_'.repeat(8)], longAnsi: ['id ' + 'cD4+'.repeat(5) + '\x1b[0m' + 'eF5='.repeat(5), 'eF5='],
+  };
+  const stderr = Object.values(lines).map(([line]) => line).join('\n') + `\nthread ${uuid} \x1b]0;title\x07\x1b[31mred\x1b[0m\x00\x9b\n${LAST_MESSAGE_ERROR}\n`;
+  const {texts, record} = await runWithStderr(f, 102, {exitCode: 1, stderr});
+  for (const [form, [, secret]] of Object.entries(lines)) for (const [name, text] of Object.entries(texts)) {
+    for (const value of [secret, JSON.stringify(secret).slice(1, -1)]) assert.equal(text.includes(value), false, `${form} in ${name}`);
+    assert.equal(record.cliError.includes(secret), false, form);
+  }
+  assert.ok(record.cliError.startsWith('seen [redacted] end'), record.cliError);
+  assert.ok(record.cliError.endsWith(`thread ${uuid} red\n${LAST_MESSAGE_ERROR}`), record.cliError);
+  assert.doesNotMatch(record.cliError, /[\x00-\x09\x0b-\x1f\x7f-\x9f]/);
+});
+
+test('cliError keeps the last lines of a long stderr and drops a cut first line', CODEX_ONLY, async t => {
+  const f = await setup(t);
+  const long = await runWithStderr(f, 103, {exitCode: 1, stderr: 'noise line\n'.repeat(9000) + '가나다 '.repeat(700) + '\nlast line\n'});
+  assert.ok(long.record.cliError.endsWith('가나다 \nlast line'));
+  assert.ok(Buffer.byteLength(long.record.cliError) <= 2048 && Buffer.byteLength(long.record.cliError) > 2000);
+  assert.equal(long.record.cliError.includes('\ufffd'), false);
+  // The last 8 KiB start inside the secret, so what is left of it has no form to recognise.
+  const cut = await runWithStderr(f, 104, {exitCode: 1, stderr: 'Bearer ' + 'cut.'.repeat(20) + '\n' + 'ok '.repeat(2700) + '\nend\n'});
+  assert.equal(JSON.stringify(cut.texts).includes('cut.'), false);
+  const straddle = await runWithStderr(f, 105, {exitCode: 1, stderr: 'Bearer ' + 'cut.'.repeat(20) + '\n' + 'ok '.repeat(2710) + '\nend\n'});
+  assert.equal(straddle.record.cliError.endsWith('end'), true);
+  assert.equal(JSON.stringify(straddle.texts).includes('cut.'), false);
+  const oneLine = await runWithStderr(f, 106, {exitCode: 1, stderr: 'cut.'.repeat(5000)});
+  assert.equal(Object.hasOwn(oneLine.record, 'cliError'), false);
+  assert.deepEqual(oneLine.record.reasons, ['execution_failed']);
+});
+
+test('a value whose first line was cut off stays out of cliError', CODEX_ONLY, async t => {
+  const f = await setup(t);
+  f.env.LINES_SECRET = 'top\ncut/v0\nend';
+  // Every filler line is redacted, so the start of the last 8 KiB would fit into the stored 2 KiB.
+  const filler = ('f'.repeat(990) + '\n').repeat(9);
+  for (const [index, [first, rest, kept = '']] of [
+    ['api_key: |', '  cut/v1'], ['api_key:', '  cut/v2'], ['token="top', 'cut/v3"'], ['Bearer', 'cut/v4'], ['{"token":', '"cut/v5"}'],
+    ['PRIVATE_KEY=-----BEGIN KEY-----', 'cut/v6\n-----END KEY-----'], ['top', 'cut/v0'], ['Bearer', 'cut/v7', '가나다 '.repeat(400)],
+    ['api_key: |', '  ' + 'cut/v8 '.repeat(20) + '\n' + '\x1b[2K'.repeat(1990)],
+  ].entries()) {
+    const body = `${rest}\n`, end = `${kept}\nlast line\n`, room = 8192 - Buffer.byteLength(body + end) - 3;
+    const {record, texts} = await runWithStderr(f, 120 + index, {exitCode: 1, stderr: `${first}\n${body}${filler.slice(-room)}\n${end}`});
+    assert.equal(JSON.stringify(texts).includes('cut/v'), false, `${first}: ${record.cliError}`);
+    assert.ok(record.cliError.endsWith(`${kept.slice(-4)}\nlast line`.trim()), record.cliError);
+  }
+});
+
+test('a long secret in the environment does not hold up the record of a failed run', CODEX_ONLY, async t => {
+  const f = await setup(t), value = createHash('sha512').update('x').digest('base64').repeat(90);
+  f.env.LONG_TOKEN = value;
+  const started = Date.now(), {record} = await runWithStderr(f, 130, {exitCode: 1, stderr: `seen ${value.slice(0, 40)}\x1b[0m${value.slice(40)} end\nlast line\n`});
+  assert.equal(record.cliError, 'seen [redacted] end\nlast line');
+  assert.ok(Date.now() - started < 8000, `${Date.now() - started} ms`);
+});
+
+test('only a run that failed with an exit code or signal has cliError', CODEX_ONLY, async t => {
+  const f = await setup(t), has = ({record}) => Object.hasOwn(record, 'cliError');
+  const completed = await runWithStderr(f, 107, {stderr: 'a warning\n'});
+  assert.deepEqual([completed.record.state, has(completed)], ['completed', false]);
+  const invalid = await runWithStderr(f, 108, {stderr: 'a warning\n', events: [{type: 'thread.started', thread_id: THREAD(108)}]});
+  assert.deepEqual([invalid.record.state, invalid.record.exit.code, has(invalid)], ['failed', 0, false]);
+  const silent = await runWithStderr(f, 109, {exitCode: 1, stderr: ' \x1b[0m\n'});
+  assert.deepEqual([silent.record.state, has(silent)], ['failed', false]);
+  const timeout = await runWithStderr(f, 110, {stderr: 'still working\n', hang: true}, {timeoutMs: 1500, graceMs: 300});
+  assert.deepEqual([timeout.record.state, timeout.record.reasons, timeout.record.cliError], ['failed', ['timeout'], 'still working']);
+
+  await f.codex.setScenario(codexOk(f, 111, {stderr: 'still working\n', hang: true}));
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  await run(f, dispatchId, 'x', {startSupervisor: startInProcess(f)});
+  const finished = runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env, graceMs: 300, heartbeatMs: 100});
+  for (const end = Date.now() + 20000; (await readLease(f.claudeHome, dispatchId)).state !== 'running' && Date.now() < end;) await sleep(50);
+  await sleep(500);
+  await requestCancel(f.claudeHome, dispatchId);
+  await finished;
+  const cancelled = JSON.parse(await fs.readFile(path.join(dirOf(f, dispatchId), 'record.json'), 'utf8'));
+  assert.deepEqual([cancelled.state, Object.hasOwn(cancelled, 'cliError')], ['cancelled', false]);
+});
+
 test('supervisor lease writes during concurrent prepare-dispatch never surface activation_unverified', {skip: DETACHED_CODEX_SKIP}, async t => {
   const f = await setup(t, {roles: {arc_planner: 'codex', arc_tester: 'codex'}, limits: {total: 200, concurrent: 100}});
   await f.codex.setScenario(codexOk(f, 40, {delayMs: 1200}));
@@ -1096,7 +1243,7 @@ test('missing session id with a result event records unknown execution_identity_
 
 test('Claude init permissionMode mismatch and mcp tool exposure fail permission_scope_mismatch; Codex approval_policy mismatch too', async t => {
   const f = await setup(t, {roles: {arc_scouter: 'claude', arc_planner: 'codex'}, hostPlatform: 'codex'});
-  const tools = claudeTools(f, 'scouter');
+  const tools = bridgeTools(claudeTools(f, 'scouter'));
   const gates = policyWith(hostClaudeGates);
   for (const init of [claudeInit(tools, {permissionMode: 'bypassPermissions'}), claudeInit([...tools, 'mcp__srv__tool'])]) {
     await f.claude.setScenario({events: [init], hang: true});
@@ -1363,7 +1510,7 @@ async function serviceDispatch(t, {startFails = false, cleanupFails = false, sta
   // Linux host directories also carry the uid (spec 9.7).
   const hostDir = `${posixScratchRoot}/arc-host-${process.platform === 'linux' ? `${process.geteuid()}-` : ''}${dispatchId.slice(0, 8)}`;
   if (claudeTarget) {
-    await f.claude.setScenario({events: [claudeInit(claudeTools(f, 'tester')), claudeResult()], writes: [transcript(f)]});
+    await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'tester'))), claudeResult()], writes: [transcript(f)]});
   } else {
     await f.codex.setScenario(codexOk(f, 181, {}, {sandbox: 'workspace-write'}));
   }
@@ -1766,7 +1913,7 @@ test('Claude fake child receives settings env and supervisor argsDigest matches 
   const policy = policyWith(hostClaudeGates);
   const toolAccess = {network: 'domains', domains: ['example.com'], unixSockets: [], paths: [], services: [], envPresets: ['ci']};
   f.env = {...f.env, ARC_FAKE_TOKEN: SECRET};
-  await f.claude.setScenario({events: [claudeInit(claudeTools(f, 'tester')), claudeResult()], writes: [transcript(f)]});
+  await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'tester'))), claudeResult()], writes: [transcript(f)]});
   const {dispatchId} = await prepare(f, 'arc_tester', {policy, extra: {toolAccess}});
   const started = await run(f, dispatchId, 'settings test', {policy, startSupervisor: startInProcess(f)});
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
@@ -1782,6 +1929,8 @@ test('Claude fake child receives settings env and supervisor argsDigest matches 
   const record = await recordOf(f, dispatchId);
   assert.equal(record.state, 'completed', JSON.stringify(record.reasons));
   const [{argv}] = await records(f.claude);
+  assert.deepEqual(claudeTools(f, 'tester'), ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+  assert.equal(argv[argv.indexOf('--tools') + 1], 'Read,Grep,Glob,Bash');
   const rawSettings = argv[argv.indexOf('--settings') + 1];
   const {env} = JSON.parse(rawSettings);
   assert.equal(env.CI, '1');
@@ -2044,12 +2193,49 @@ test('writing role changing a git hook fails permission_violation_observed with 
   assert.equal(await fs.readFile(hook, 'utf8'), content);
 });
 
+test('a Claude Reviewer in a linked worktree can only read the review folder', {skip: process.platform === 'win32' && 'POSIX modes and paths'}, async t => {
+  const f = await claudeSetup(t, {roles: {arc_reviewer: 'claude'}}), linked = path.join(f.base, 'linked');
+  execFileSync('git', ['worktree', 'add', '-q', '-b', 'linked', linked], {cwd: f.cwd});
+  const context = f.context({cwd: linked}), folder = path.join(await fs.realpath(f.cwd), '.git/arc/review');
+  await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'reviewer'))), claudeResult()], writes: [transcript(f)]});
+  const {dispatchId} = await prepare(f, 'arc_reviewer', {context});
+  assert.equal((await run(f, dispatchId, 'review', {context})).decision, 'allow');
+  // completed proves that the supervisor built the same arguments: another digest would fail the dispatch.
+  const first = await settle(f, dispatchId, {context});
+  assert.equal(first.routeStatus, 'completed', JSON.stringify(first.reasons));
+  assert.equal((await recordOf(f, dispatchId)).controlFiles, undefined);
+  const resumed = await resumeRoleDispatch({context, dispatchId, brief: 'review again', policy: policyWith()});
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  const second = await settle(f, dispatchId, {context});
+  assert.equal(second.routeStatus, 'completed', JSON.stringify(second.reasons));
+  assert.equal((await recordOf(f, dispatchId, 1)).controlFiles, undefined);
+  const calls = (await records(f.claude)).filter(({argv}) => argv.includes('--append-system-prompt'));
+  assert.equal(calls.length, 2);
+  for (const {argv} of calls) {
+    assert.ok(argv.includes('--add-dir'), 'missing --add-dir');
+    assert.equal(argv[argv.indexOf('--add-dir') + 1], folder);
+    const {permissions} = JSON.parse(argv[argv.indexOf('--settings') + 1]);
+    assert.deepEqual(permissions, {allow: [`Read(/${folder}/**)`], deny: [`Edit(/${folder}/**)`]});
+  }
+  assert.equal((await fs.stat(folder)).mode & 0o777, 0o700);
+});
+
+test('a Claude Reviewer in an ordinary checkout keeps its arguments', async t => {
+  const f = await claudeSetup(t, {roles: {arc_reviewer: 'claude'}});
+  await f.claude.setScenario({events: [claudeInit(bridgeTools(claudeTools(f, 'reviewer'))), claudeResult()], writes: [transcript(f)]});
+  const {dispatchId} = await prepare(f, 'arc_reviewer');
+  await run(f, dispatchId);
+  assert.equal((await settle(f, dispatchId)).routeStatus, 'completed');
+  assert.ok((await records(f.claude)).every(({argv}) => !argv.includes('--add-dir') && !argv.includes('--settings')));
+  await assert.rejects(fs.stat(path.join(f.cwd, '.git/arc/review')), {code: 'ENOENT'});
+});
+
 test('read role creating .claude/settings.local.json fails permission_violation_observed', async t => {
   const f = await claudeSetup(t, {roles: {arc_reviewer: 'claude'}});
   const file = path.join(f.cwd, '.claude/settings.local.json');
   await fs.writeFile(path.join(f.cwd, '.gitignore'), '.claude/settings.local.json\n');
   await f.claude.setScenario({
-    events: [claudeInit(claudeTools(f, 'reviewer')), claudeResult()],
+    events: [claudeInit(bridgeTools(claudeTools(f, 'reviewer'))), claudeResult()],
     writes: [transcript(f), {path: file, content: '{}'}],
   });
   const prepared = await prepare(f, 'arc_reviewer');
@@ -2060,6 +2246,9 @@ test('read role creating .claude/settings.local.json fails permission_violation_
   const record = await recordOf(f, prepared.dispatchId);
   assert.deepEqual(record.violations.changedPaths, []);
   assert.deepEqual(record.controlFiles, {changed: ['worktree:.claude/settings.local.json']});
+  assert.deepEqual(claudeTools(f, 'reviewer'), ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait']);
+  const [{argv}] = await records(f.claude);
+  assert.equal(argv[argv.indexOf('--tools') + 1], 'Read,Grep,Glob');
   assert.equal(await fs.readFile(file, 'utf8'), '{}');
 });
 
@@ -2977,7 +3166,7 @@ test('T7-launcher: a second launcher with the same Job name exits 0xA4C0 and lea
 
 test('T7-end-to-end: a Claude scouter completes through the real supervisor, launcher and CLI shim, and no process is left', REAL_WINDOWS, async t => {
   const f = await claudeSetup(t);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()], writes: [transcript(f)]});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter'))), claudeResult()], writes: [transcript(f)]});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   const started = await run(f, prepared.dispatchId);
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
@@ -3000,7 +3189,7 @@ test('T7-end-to-end: a Claude scouter completes through the real supervisor, lau
 
 test('T7-detached: a supervisor started by a separate process outlives it and completes the delegation', REAL_WINDOWS, async t => {
   const f = await claudeSetup(t);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter')), claudeResult()], writes: [transcript(f)]});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter'))), claudeResult()], writes: [transcript(f)]});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   const module = pathToFileURL(path.join(process.cwd(), 'lib/runtime/role-bridge.mjs')).href;
   const script = `import {runBridgeDispatch} from ${JSON.stringify(module)};
@@ -3020,7 +3209,7 @@ test('T7-end-to-end: cancelling a running Claude scouter ends its whole Job', RE
   const f = await claudeSetup(t);
   subject.f = f;
   const probe = subject.supervisor = supervisorProbe(f.base);
-  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(claudeTools(f, 'scouter'))], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
+  await f.claude.setScenario({version: '2.1.322 (Claude Code)', events: [claudeInit(bridgeTools(claudeTools(f, 'scouter')))], hang: true, grandchild: true, grandchildPidFile: path.join(f.base, 'gc.pid')});
   const prepared = await prepare(f, 'arc_scouter', {policy: policyWith(hostClaudeGates)});
   const started = await run(f, prepared.dispatchId, undefined, probe);
   assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
@@ -3354,7 +3543,7 @@ async function windowsClaudeWriter(t, {role = 'arc_tester', env = {}, writes = (
   const f = await claudeSetup(t, {roles: {[role]: 'claude'}});
   const real = process.platform === 'win32', writer = role !== 'arc_scouter', scratch = path.join(f.base, 'scratch');
   await f.claude.setScenario({version: '2.1.358 (Claude Code)', writes: [transcript(f), ...writes(f)], events: [
-    claudeInit(writer ? [...claudeTools(f, role.slice(4)).filter(tool => tool !== 'Bash'), COMMAND_TOOL_NAME] : claudeTools(f, role.slice(4)), {permissionMode: role === 'arc_implementer' ? 'acceptEdits' : 'default'}), claudeResult()]});
+    claudeInit(writer ? [...bridgeTools(claudeTools(f, role.slice(4))).filter(tool => tool !== 'Bash'), COMMAND_TOOL_NAME] : bridgeTools(claudeTools(f, role.slice(4))), {permissionMode: role === 'arc_implementer' ? 'acceptEdits' : 'default'}), claudeResult()]});
   const check = windowsCheck();
   const {dispatchId} = await prepare(f, role, {hostOs: prepareOs, extra, policy: claudeWriterPolicy, windowsSandbox: check.windowsSandbox});
   f.env = {...f.env, ...env};
@@ -3435,6 +3624,17 @@ test('codex-home and cli-temp are removed after the child is gone', async t => {
       assert.equal(w.check.calls.length, 3); // The first supervisor, the resume and its supervisor.
     });
   }
+});
+
+test('a failed win32 Claude writer keeps a redacted cliError in record.json', async t => {
+  const w = await windowsClaudeWriter(t, {env: {ANTHROPIC_API_KEY: 'secret-value'}});
+  await w.f.claude.setScenario({version: '2.1.358 (Claude Code)', events: [], exitCode: 1, stderr: 'rejected secret-value\nlast line\n'});
+  assert.equal((await w.start()).decision, 'allow');
+  const record = await w.supervise();
+  assert.equal(record.state, 'failed');
+  assert.equal(record.cliError, 'rejected [redacted]\nlast line');
+  assert.deepEqual(record.commandTool, {codexHomeRemoved: true, cliTempRemoved: true});
+  assert.equal(JSON.stringify(await w.lease()).includes('last line'), false);
 });
 
 test('an env preset reaches the command tool policy of a win32 Claude writer', async t => {

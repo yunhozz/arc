@@ -22,6 +22,17 @@
   - [Management and observation tools](#management-and-observation-tools)
   - [UI skills](#ui-skills)
   - [Working alongside a running bridge](#working-alongside-a-running-bridge)
+  - [Implementer–Tester pairs](#implementertester-pairs)
+    - [Six pairs and where they work](#six-pairs-and-where-they-work)
+    - [How a pair runs](#how-a-pair-runs)
+    - [Corrections in the final stage](#corrections-in-the-final-stage)
+    - [Work without a plan](#work-without-a-plan)
+    - [Questions while drafting](#questions-while-drafting)
+    - [Checks during the final review](#checks-during-the-final-review)
+    - [Pairs in Standalone](#pairs-in-standalone)
+    - [The `arc-pair` server and permissions](#the-arc-pair-server-and-permissions)
+    - [When a pair pauses](#when-a-pair-pauses)
+    - [Stopping and undoing pairs](#stopping-and-undoing-pairs)
   - [Watch](#watch)
     - [Event kinds](#event-kinds)
   - [Workflow contracts](#workflow-contracts)
@@ -131,6 +142,7 @@ Restart ARC to check.
 | Reapplication held, interrupted, or unknown, or first npx upgrade from 0.4.6 or earlier | Use Configure → Apply. If the state is unknown, inspect the reported paths before retrying. |
 | Native concurrency drift | Automatic reapplication holds only when the request omits a concurrency limit and the existing native value differs from the platform's saved ARC limit. For example, it omits the limit when Mixed participants have different saved values. If held, select the limit explicitly in Configure before Apply. |
 | Downgrade from Full Auto | Switch to Supervised and Apply first. Older CLIs read v2 `settings.toml` as incomplete. After downgrading, run Configure in the older version to restore its composite layout. |
+| Downgrade to a version without `arc-pair` | Finish or cancel open pairs first. Older versions do not remove `arc-pair`. After downgrading, remove it yourself. In Claude Code, run `claude mcp remove arc-pair -s user` and delete `mcp__arc-pair__pair_send` and `mcp__arc-pair__pair_wait` from `permissions.allow` in `settings.json`. In Codex, delete the `[mcp_servers.arc-pair]` table from `config.toml`. |
 | After upgrading | Restart the MCP server in `arc` → Status. Set `MCP server` to `Off`, select `Apply`, and confirm. Then set it to `On`, select `Apply`, and confirm again. |
 | MCP is Off or unreachable | Workflows stop. Use `arc` → Status to recover, or select `Upgrade` there if an update is available. |
 
@@ -209,7 +221,8 @@ In the TUI force-finish flow, confirm cancellation to let the TUI cancel live br
 | Where the server runs | Outside the host CLI sandbox with your user account permissions. Turning on ARC MCP authorizes this execution mode. |
 | Who calls | Only the Orchestrator. It calls tools on the local ARC MCP server, which calls the core API directly. |
 | Several workflows | Use `arc_status_batch` to read them at once. |
-| CLI use | Only for an `observe` wait without an `event` when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. A rejected call also reports the limit in `limitMs`. |
+| Several decided calls | `arc_batch` runs up to 10 of them in order and stops at the first one that is not allowed. It adds no permission. If you blocked single ARC tools in your client, block `arc_batch` too, because it can run them. |
+| CLI use | Only for an `observe` wait without an `event` or a `pair-status` wait when `waitMs` exceeds the platform's `observeWaitLimitMs`. Check the limit with `arc_system_status`. A rejected call also reports the limit in `limitMs`. A `pair-status` wait can last up to 65 minutes. |
 | Other argv commands | Return `cli_command_not_supported` with exit code 2. |
 | MCP Off or unreachable | The workflow stops. Use the `arc` TUI to recover. |
 
@@ -278,6 +291,163 @@ The Orchestrator makes no commit, branch move, or other ref change in a worktree
 | If you commit in the dispatch worktree yourself, make only fast-forward commits on its current branch, within `allowedPaths` for Implementer and for Tester with non-empty `allowedPaths`. | Avoid amending, rebasing, resetting, switching branches, or writing `.git/config`, including via `git push -u`. |
 | Use a linked worktree to isolate bridge work. | Avoid saving host permission rules in the dispatch checkout. Claude Code's “don't ask again” can change `.claude/settings.local.json` and fail the dispatch as `permission_violation_observed`. |
 
+### Implementer–Tester pairs
+
+The Implementer and the task Tester of one plan task can work as a pair and exchange results and findings directly. Pairs also handle corrections from final verification, corrections from the final review, and work without a plan. While a design, spec, or plan is drafted, the drafting role can also ask a Scouter or the Architect directly. During the final review, the Reviewer can ask the final Tester to run an approved check. The Orchestrator still relays everything else.
+
+#### Six pairs and where they work
+
+| Pair | Roles | Opens when | Details |
+|---|---|---|---|
+| Task correction | Implementer and task Tester | A task is assigned | [How a pair runs](#how-a-pair-runs) |
+| Final verification correction | Implementer and a new final Tester | Final verification finds a new failure | [Corrections in the final stage](#corrections-in-the-final-stage) |
+| Review correction | Implementer and the same Reviewer, with a Tester | The review findings to fix are decided | [Corrections in the final stage](#corrections-in-the-final-stage), [Work without a plan](#work-without-a-plan) |
+| Lookup question | Architect or Planner, and Scouter | A draft that may need questions is assigned | [Questions while drafting](#questions-while-drafting) |
+| Document question | Planner and the Architect of the approved document | A plan draft that may need questions is assigned | [Questions while drafting](#questions-while-drafting) |
+| Observation request | Reviewer and the final Tester that already finished | The final Reviewer of plan work is assigned | [Checks during the final review](#checks-during-the-final-review) |
+
+| Environment | Pairs |
+|---|---|
+| Claude CLI or Codex CLI host, Mixed routing, roles on Claude or Codex | All six, in any combination of native and bridge roles. A final verification correction needs ARC records. |
+| Claude CLI or Codex CLI host, Standalone | All six, with native roles of the host only. A final verification correction needs ARC records. |
+| A role on Gemini or Grok, a Gemini or Grok host, a desktop app, or Windows | None |
+| Linux | Same as macOS by design, but not tested with a real pair |
+
+#### How a pair runs
+
+1. The Orchestrator opens the pair with `arc_pair_open` when it assigns the task. You run no extra command.
+2. Implementation → verification → fix → recheck follow, with at most 3 fixes and 4 verifications. A detached relay passes the messages on, starts and resumes bridge roles, and records the check results.
+3. The pair pauses when you or the Orchestrator must act. The Orchestrator resolves the reason and resumes it.
+4. The pair ends as `passed` when every required check passed on the final file state and every criterion is met, except those left for the final stage. This is not acceptance. The Orchestrator checks the file state, required checks, open findings, and out-of-scope changes, reads the diff, and then accepts.
+   It also confirms that no check of staged files is missing and that you decided every deferred finding. Required checks count differently in a review correction: see item 5 of [Corrections in the final stage](#corrections-in-the-final-stage).
+
+- If a pair cannot open, the Orchestrator gives the reason in one line and proceeds as before.
+- An open or paused correction pair takes two concurrency slots, even between turns, or one when all its roles are bridges. A question or observation pair takes one for the role that asks and one for each native role that is up to answer; a bridge takes one only while it runs.
+- While a pair is open or paused, replacing the runtime and changing Mixed routing are blocked. In Mixed routing, a pair for a task or for a final verification failure also blocks starting the final Reviewer; a question pair does not. An observation pair blocks another Reviewer only while its bridge Tester runs. The Reviewer that already works in a review correction pair continues.
+- Before you commit in a worktree that has a pair, ask the Orchestrator to pause every pair there. A commit during a turn can end the pair or force another verification. A question or observation pair may pause only when the native role that asks sends its next message, because its turn has no time limit; if the commit cannot wait, ask the Orchestrator to cancel that pair, and the role finishes its draft or review without it. A draft can also continue in a following pair. A pair paused with `record_held` after a commit that bypassed the ARC records can only be cancelled.
+
+#### Corrections in the final stage
+
+| What is corrected | Roles | Flow |
+|---|---|---|
+| A new failure in final verification | Implementer and a new final Tester | Fix → recheck |
+| A finding of the final review | Implementer, the same Reviewer, and the final Tester that already finished | Fix → review. The Tester works only when staged files must be checked. |
+
+1. The Orchestrator registers the findings and a follow-up task, then opens the pair. You decide which `medium` and `low` review findings to fix.
+2. At most 3 fixes are allowed. The Reviewer can also ask the Implementer up to 3 times; an answer does not count as a fix.
+3. New `critical` and `high` findings inside the allowed paths are fixed in the same pair. If one is outside, the pair ends and the Orchestrator tells you. New `medium` and `low` findings are collected in `deferredFindingIds`. The Orchestrator asks you what to do with them before final acceptance.
+4. If only the content of existing files changed, or every change was already staged, the pair ends right after the last pass. Otherwise, if files were added or deleted, a name changed only in case, or a file mode changed, the pair pauses with `staging`. The Orchestrator stages the reported paths once and resumes, and the final Tester checks the staged files once. If that check fails, the correction continues within the same limit of 3 fixes.
+5. In a review correction, the checks run only when the final Tester checks staged files. Without that, `requiredChecksPassed` means only that the Reviewer passed the current files, not that the checks ran.
+
+From the last pass until the commit, do not change files or commit in that worktree. ARC refuses acceptance if the content or HEAD differs from the last pass.
+
+#### Work without a plan
+
+- A pair also opens for work without a plan. Review corrections go Implementer → Tester → Reviewer. A finding whose fix changes no behavior can skip the Tester.
+- This work has no cooperative records, so ARC does not block a wrong acceptance. The Orchestrator checks the pair result, the file state, the remaining findings, and the diff itself before accepting.
+- If the last fix skipped the Tester, the required checks appear as not passed because they did not run on the final files. The Orchestrator then decides from the Reviewer's pass and the file state.
+
+#### Questions while drafting
+
+The role that writes a design, spec, or plan can ask other roles without going through the Orchestrator.
+
+| Who asks | Who answers | About |
+|---|---|---|
+| Architect or Planner | Scouter | Broad lookups in the approved folders and, if allowed, on the web |
+| Planner | The Architect who wrote the approved spec or design | The approved documents only |
+
+1. The Orchestrator opens the pair when it assigns the draft. It sets the approved documents, the folders to search, and whether the web may be used.
+2. Questions and answers alternate. No role changes a file.
+3. The pair ends as `passed` when the draft is ready. The draft reaches the Orchestrator in the final report. There is nothing to accept in the pair itself.
+4. If the Architect finds that the approved document must change, or that its sources conflict, the pair ends and the Orchestrator takes over. You are asked when the change goes beyond what you approved.
+
+| Limit | Default | How to change it |
+|---|---|---|
+| Requests to the Scouter | 3, each with 1 to 3 questions | `limits.maxRequests`, 1 to 10 |
+| Requests to the Architect | 3, each with 1 to 3 questions | Cannot be changed |
+| Reads for one Scouter answer | About 30 | `limits.maxReads`, 1 to 200. This is guidance; ARC does not count the reads. |
+| Time for one answer | 20 minutes | For a native role, extend by 1 to 60 minutes after the pair pauses. For a bridge, the pair ends. |
+
+- Limits are set only when the pair opens. Resuming cannot raise them. To allow more questions to the Scouter, ask the Orchestrator to end the pair and open a following one with a higher limit. Requests already used keep counting.
+- One request too many ends the pair with `request_limit_reached`.
+- A native role that asks has no time limit for its own work. A bridge has 20 minutes for each turn.
+- A native role waits up to 65 minutes for the next question. Afterwards it ends, the pair stays open, and the Orchestrator wakes it when a question arrives.
+- If the Architect cannot be woken, no new Architect is created. The Orchestrator cancels the pair, handles the question itself, and opens a new pair without the Architect.
+
+#### Checks during the final review
+
+The final Reviewer does not run checks. In plan work, it can ask the final Tester that already finished to run one directly.
+
+1. The Orchestrator opens the pair when it assigns the final Reviewer, and names the approved checks that the Reviewer may ask for.
+2. The Reviewer asks for one check with each request. The Tester runs that check or reproduces it on the present files, and answers with the command, the exit code, and the path of the evidence.
+3. The Reviewer uses the answer in its review. When the review is ready, the pair ends as `passed`, and the review reaches the Orchestrator in the final report.
+
+An observation changes no earlier verdict, is not a new final verification, and replaces no confirmation by the Reviewer.
+
+- At most 3 requests are allowed, and this cannot be changed. One more ends the pair with `request_limit_reached`. The full regression is never run.
+- The Tester has 60 minutes for one answer. A native Reviewer has no time limit for its own work; a bridge has 20 minutes for each turn.
+- If files change during an observation, its answer does not count. The pair pauses with `content_changed`, and resuming runs the check again without using a request.
+- If a bridge Tester runs and a file outside its allowed paths changes, the pair can end with `execution_failed` instead. The Orchestrator first finds out why the file changed.
+- A bridge Tester whose run failed or was cancelled cannot be used again for an observation or for checking staged files (`member_not_ready`).
+- ARC cannot read the file state of a repository with a submodule, or with a symbolic link or nested repository that Git does not ignore. The pair then pauses with `record_held` (`fingerprint_unavailable`), and resuming does not help. The Orchestrator cancels it and handles the request itself.
+- In Standalone, ARC does not check which Tester was named or whether the Reviewer already works. The Orchestrator checks both.
+
+#### Pairs in Standalone
+
+Without Mixed routing, native roles of one Claude CLI or Codex CLI host can work as a pair. The flow and the limits stay the same.
+
+1. The Orchestrator opens the pair first and starts the role with the token it received.
+2. Right after the start, it connects the role with `attach`: with the agent ID on Claude, with the thread ID on Codex. The role keeps its token.
+3. A role that starts later, such as the Tester, is started and connected in the same way when its turn comes.
+4. When a connected role is woken again, `attach` returns a new token.
+
+- In work with ARC records, the first result waits up to 5 minutes for the Implementer's ID. Then the pair pauses with `native_absent`; `attach` continues it.
+- A bridge role cannot join (`standalone_native_only`).
+- Standalone has no dispatch records. ARC does not block a second role for the same work or an early final Reviewer, and it counts only the slots of pairs. The Orchestrator checks the rest itself.
+- Without ARC records for the work, ARC does not block a wrong acceptance either; the checks in [Work without a plan](#work-without-a-plan) apply.
+- If the Mixed routing setup exists but is broken, no pair opens (`activation_unverified`).
+
+#### The `arc-pair` server and permissions
+
+ARC registers the stdio server `arc-pair` together with `arc` in Claude Code and Codex. It has only two tools, `pair_send` and `pair_wait`, and cannot edit files or run commands. It is not registered on Windows or in Gemini or Grok. An `arc-pair` entry you created yourself is left untouched; native roles of that host then cannot join a pair.
+
+| Platform | Added permission | How to undo it |
+|---|---|---|
+| Codex | Sets `default_tools_approval_mode = "approve"` under `[mcp_servers.arc-pair]` in `config.toml`. Only this server's two tools run without an approval prompt; other servers and tools are not affected. | Change the value to `"prompt"`. ARC writes it only at the first registration and keeps your value afterwards. |
+| Claude Code | Adds `mcp__arc-pair__pair_send` and `mcp__arc-pair__pair_wait` to `permissions.allow` in `settings.json`. It allows no other tool and does not change `defaultMode`. | Delete the two rules. ARC does not add deleted rules again. |
+
+- After you undo the permission, the host may ask for approval at each tool call, and the pair may pause if nobody answers.
+- Install ARC from a terminal outside a Claude Code session. Claude Code refuses the registration from inside a session, and ARC shows the reason as `inside_client_session`.
+- Open a new session after the registration changes.
+- Pair records are in `~/.arc/pairs`. A process running with your user permissions can write there directly, and ARC cannot prevent it. A pair token prevents mix-ups between roles; it does not prove identity.
+
+#### When a pair pauses
+
+The Orchestrator takes the action below and resumes the pair. A pair that has ended cannot be resumed.
+
+| Reason | Action |
+|---|---|
+| `requested` | Finish the commit or other work the pause was for, then resume. |
+| `staging` | Stage only the reported paths, then resume. After the last pass of a final-stage correction, the final Tester then checks the staged files once. |
+| `native_absent` | Reconnect the native role (`attach`) and wake it with the new token. In Standalone, the first `attach` gives no new token: the role goes on with the one it has. |
+| `turn_overdue` | Extend the turn by 1 to 60 minutes, or cancel. |
+| `out_of_scope_change` | Find out who changed the out-of-scope files, then resume with a note. Resuming makes their current content the new baseline. |
+| `content_changed` | For a question to the Architect, `reference_changed` means that an approved document changed: restore the approved content, then resume. If the new content is approved, cancel and open a new pair with it. In an observation pair, files changed while the Tester ran the check: find out why, then resume to run it again. In a correction, files changed during verification. Resuming verifies again. If a final-stage correction had already passed and was waiting for the check of staged files, restore the content that passed, stage it, then resume. Cancel if you cannot. |
+| `baseline_worktree`, `deferred_overlap` | Resolve the problem the role reported, then resume with a note. |
+| `secret_detected` | Remove the cause so that the secret is not passed on, then resume with a note. |
+| `environment_blocked` | Resolve the reported cause, such as an expired login. `worktree_busy` means that a native Implementer works in the same worktree, so a bridge role of a question or observation pair cannot start: resume after that Implementer has finished. Add a note if a role reported the problem. Cancel if it cannot be resolved. |
+| `capacity_exhausted` | Free a concurrency slot, then resume. |
+| `relay_lost` | The relay stopped twice. Check the state, then resume. |
+| `delivery_uncertain` | It is unclear whether the bridge received its turn. Resuming works only if it did start; otherwise cancel. |
+| `record_held` | The ARC records refused a request, or HEAD moved. Resolve the reported cause, then resume. If a commit that bypassed the records caused it, cancel. Also cancel an observation pair with `fingerprint_unavailable` if the repository has a submodule, or a symbolic link or nested repository that Git does not ignore. |
+
+#### Stopping and undoing pairs
+
+- To stop one pair, ask the Orchestrator to cancel it. Cancelling a pair keeps the changed files. Cancelling one dispatch of a pair ends the whole pair.
+- To work without pairs, tell the Orchestrator so. It then assigns each role and relays the results as before.
+- To undo the added permissions, see [The `arc-pair` server and permissions](#the-arc-pair-server-and-permissions).
+- To go back to a version without pairs, see [Upgrade and downgrade](#upgrade-and-downgrade).
+
 ### Watch
 
 Run `arc watch` in an interactive terminal. Claude and Codex sessions are supported. Gemini and Grok appear as unavailable and do not count toward worktree activity. Run `arc watch --help` for history and output options.
@@ -289,13 +459,13 @@ Run `arc watch` in an interactive terminal. Claude and Codex sessions are suppor
 | Sources | Supported platform transcripts and dispatch leases/artifacts. Codex Desktop sessions are excluded. |
 | Scope | Watch follows one selected Git worktree or the current directory outside Git. The picker lists linked worktrees regardless of location and selects the current worktree by default. Other worktrees are outside the selected scope. Events use the session working directory at the time of the event. Dispatches are matched by their workflow target or an in-scope session linked to the dispatch artifact |
 | Anchor | Dispatch history comes from the Mixed anchor home. If several candidates exist, watch shows `dispatch store ambiguous` and keeps showing other sources. |
-| Shown | Messages, SKILL and PLUGIN lines, dispatch records, and file changes. USER, AGENT and PROMPT messages are shown in full, with the role badge on its own line above the message when known. EDIT/CREATE/DELETE list all paths. Two or more paths are shown as `•` items, and a single path has no bullet. Other events use one line. |
+| Shown | Messages, SKILL and PLUGIN lines, dispatch records, and file changes. USER, AGENT and PROMPT messages are shown in full, with the role badge on its own line above the message when known. EDIT/CREATE/DELETE list all paths. Two or more paths are shown as `•` items, and a single path has no bullet. CREATE and EDIT show the lines added and removed after each file name when they are known. Other events use one line. |
 | Hidden | Tool and command outputs, skill definitions and arguments, and MCP arguments and results are hidden. Calls to ARC server tools display the command and allowlisted identifiers only. Reasoning appears only in verbose mode. Incomplete secret masking also applies to JSON. |
 | Read-only | No network or CLI except restricted Git discovery/listing; no writes |
 | Display | Watch opens full-screen by default in a TTY. While scrolled up, the view stays in place and `Jump to bottom (click)` appears above the status block. Click it or press End to follow new events again. Watch prints up to the 5000 most recent events back to the terminal on exit. `--inline`, `--json`, non-TTY output, and `TERM=dumb` keep the scrolling output. TTY/width wraps messages and file lists. In a TTY, the bottom status block shows the watched path and shows `working…` below it during a turn, until interrupted or idle for 5 minutes. JSON v1 preserves message lines and absolute paths. Other text is capped at 1000 code points. In a TTY, Watch restores the terminal after abnormal termination and exits with status `128+n` when terminated by signal number `n`. |
 | Keys | In full-screen, scroll with the mouse wheel, ↑/↓, PgUp/PgDn, Home, and End. Ctrl-L clears the screen in a TTY and also clears the retained event history in full-screen. Ctrl-C or a stop signal exits watch with status 0. |
 | Startup and history | After platform selection, the startup summary shows the scope, branch, platforms, and keys. Events appear below. |
-| Shell detection | Git file lists and metadata infer edits, including possible external edits or duplicates. Ignored paths, unchanged fingerprints and non-Git roots are missed. Watch disables shell detection above 20,000 files or after three consecutive listing failures. Inferred JSON events carry `inferred:true`. |
+| Shell detection | Git file lists and metadata infer edits, including possible external edits or duplicates. File contents are read only to count changed lines. Ignored paths, unchanged fingerprints and non-Git roots are missed. Watch disables shell detection above 20,000 files or after three consecutive listing failures. Inferred JSON events carry `inferred:true`. |
 
 In TUI menus, click a menu row to select it and run its action, click a checklist row to toggle it, or click a diagram card in Configure to open it. Use the mouse wheel to scroll through the menus. To select terminal text, hold Shift (Option in iTerm2) while dragging.
 
@@ -320,7 +490,7 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 └──────────────────────────────────────────────────────────────────────────┘
 11:58:00 CODEX  USER     Update the test guide.
 11:58:01 CODEX  SKILL    arc
-11:58:30 CODEX  EDIT     app/docs/testing.md
+11:58:30 CODEX  EDIT     app/docs/testing.md +12 -35
 11:58:31 CODEX  AGENT    Updated the test guide.
 ```
 
@@ -331,7 +501,7 @@ Messages and turn lifecycle
 | KIND | Meaning |
 |---|---|
 | USER | User message |
-| AGENT | Agent message (ARC role prefix when known) |
+| AGENT | Agent message (ARC role prefix when known), or a message or state change of a role pair |
 | PROMPT | Agent-generated prompt sent to a child session (`kind: "prompt"` in `--json` output) |
 | SESSION | Session |
 | TURN | Turn start |
@@ -344,13 +514,29 @@ Commands, file changes, and tools
 | KIND | Meaning |
 |---|---|
 | CMD | Command; literal successful Claude rm targets are not a filesystem audit |
-| EDIT | File edit |
+| EDIT | File edit; a Claude edit appears when it succeeds, and a failed one appears only as TOOL! |
 | CREATE | File creation |
 | DELETE | File deletion |
 | TOOL | Tool call |
 | SKILL | Skill call; Codex skill-only reads deduplicated per turn; verbose also shows CMD |
 | PLUGIN | Plugin call |
 | TOOL! | Tool failure |
+
+CREATE shows the number of lines in the new file, such as `+12`. EDIT shows added and removed lines, such as `+12 -35`, and leaves out a side that is zero. Changing one line counts as `+1 -1`. The numbers cover that one change to that file, not a running total. DELETE shows no numbers.
+
+Changes found by shell detection have numbers too. Watch keeps the text of the files in memory and compares it with the text it read at the previous scan, so files that were already modified before watch started, `git add` and commits do not affect the numbers. Several quick changes to one file between two scans appear as one line with the net change between the scans: a line that was added and removed again is not counted. The text is never written to disk.
+
+For shell detection, only the file name appears in these cases:
+
+- The earlier or present text is unknown, for example because the file could not be read or changed while it was being read.
+- The file is binary, is not valid UTF-8, or is a symbolic link or below one.
+- No line changed, such as after `touch` or a mode change.
+- The file is larger than 1 MiB, or the kept text of all watched worktrees would exceed 64 MiB.
+- Too many lines differ, or comparing the files of one scan takes longer than 0.2 seconds in total.
+
+For changes read from a session log, only the file name appears when the log does not give the numbers. Examples are notebook edits, overwriting a file whose earlier content is not in the log, and, when the log has no diff, replacing every match or making several edits in one MultiEdit call.
+
+When a Claude log has no diff for any other edit, watch compares the old and new text of the edit. These numbers can differ slightly from the real change if the edited text starts or ends in the middle of a line. If the text is clearly not enough to count from, or too many lines differ, only the file name appears. The numbers are not included in `--json` or `arc_watch_events`, and those two do not read file contents.
 
 Dispatch, decisions, and other events
 
@@ -363,6 +549,12 @@ Dispatch, decisions, and other events
 | NOTICE | Notice |
 | SETTINGS | Settings |
 | ITEM | Other item |
+
+AGENT lines of a role pair come from the pair records in `~/.arc/pairs`. A message shows only its sender and receiver, followed by its content. By default watch shortens long text to 400 characters and shows five findings; verbose shows everything. Opened, paused, resumed and ended lines name the pair. At startup, watch shows the pair events of the last ten minutes within `--tail`. A pair appears when its worktree is in scope and at least one of its roles runs on a selected platform. Its messages appear only when the platform of the sender is selected. Markdown in them is not rendered.
+
+In `--json` and `arc_watch_events`, pair events have `kind: "pair"` and `source: "pair"`, and add `pairId`, `pairKind`, `pairEvent` (`opened`, `message`, `paused`, `resumed` or `ended`), `seq`, `from`, `to`, `messageKind`, `result`, `reason` and `taskId`. Fields without a value are left out.
+
+Watch never shows the `arc-pair-message` block of a role or the turn instructions of the relay, and it masks pair tokens. Successful `pair_send` and `pair_wait` calls appear only in verbose output.
 
 With color enabled in a TTY, watch renders Markdown in AGENT and PROMPT messages. `NO_COLOR`, piped output and `--json` preserve the Markdown source text.
 

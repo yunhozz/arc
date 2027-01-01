@@ -17,7 +17,7 @@ import {readLease} from '../../lib/runtime/role-dispatch-store.mjs';
 import {cancelRoleDispatch, recordRoleObservation, runBridgeDispatch} from '../../lib/runtime/role-bridge.mjs';
 import * as supervisor from '../../lib/runtime/role-supervisor.mjs';
 import {windowsCommandLineLength} from '../../lib/runtime/local-cli.mjs';
-import {argsDigest, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
+import {argsDigest, bridgeTools, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import * as geminiProfile from '../../lib/platforms/formats/gemini-markdown.mjs';
 import * as grokProfile from '../../lib/platforms/formats/grok-markdown.mjs';
 import {removeTree} from './fixtures/remove-tree.mjs';
@@ -273,7 +273,7 @@ async function setup(t, platform) {
   if (platform === 'claude') {
     const profile = await fs.readFile(path.join(f.claudeHome, 'agents/arc-routing-scouter.md'));
     await f.cli('claude', {version: '2.1.322 (Claude Code)', events: [
-      {type: 'system', subtype: 'init', session_id: session, tools: parseCompositeProfile('claude', profile).tools, model: 'claude-haiku-5-5', permissionMode: 'default'},
+      {type: 'system', subtype: 'init', session_id: session, tools: bridgeTools(parseCompositeProfile('claude', profile).tools), model: 'claude-haiku-5-5', permissionMode: 'default'},
       {type: 'result', subtype: 'success', is_error: false, session_id: session, result: 'claude done'},
     ]});
   } else if (platform === 'codex') {

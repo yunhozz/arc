@@ -22,6 +22,17 @@
   - [관리 및 관찰 도구](#관리-및-관찰-도구)
   - [UI 스킬](#ui-스킬)
   - [실행 중인 bridge와 함께 작업하기](#실행-중인-bridge와-함께-작업하기)
+  - [구현–검증 짝](#구현검증-짝)
+    - [여섯 짝과 지원 환경](#여섯-짝과-지원-환경)
+    - [사용 흐름](#사용-흐름)
+    - [최종 단계의 수정](#최종-단계의-수정)
+    - [plan 없는 작업](#plan-없는-작업)
+    - [초안을 쓰는 동안의 질문](#초안을-쓰는-동안의-질문)
+    - [최종 리뷰 중의 검사 요청](#최종-리뷰-중의-검사-요청)
+    - [Standalone의 짝](#standalone의-짝)
+    - [`arc-pair` 서버와 권한](#arc-pair-서버와-권한)
+    - [짝이 멈췄을 때](#짝이-멈췄을-때)
+    - [짝 중단과 되돌리기](#짝-중단과-되돌리기)
   - [Watch](#watch)
     - [이벤트 종류](#이벤트-종류)
   - [워크플로 계약](#워크플로-계약)
@@ -131,6 +142,7 @@ Restart ARC to check.
 | 재적용이 보류·중단·불명 상태이거나, 0.4.6 이하에서 처음 npx로 업그레이드하는 경우 | Configure → Apply를 사용하세요. 상태가 불명이면 다시 시도하기 전에 보고된 경로를 확인하세요. |
 | 네이티브 동시성 불일치 | 자동 재적용은 요청에 동시성 한도가 없고, 기존 네이티브 값이 그 플랫폼에 저장된 ARC 한도와 다를 때만 보류됩니다. 예를 들어 Mixed 참여 플랫폼들의 저장 값이 서로 다르면 요청에서 한도가 빠집니다. 보류되면 Apply 전에 Configure에서 한도를 명시적으로 선택하세요. |
 | Full Auto에서 다운그레이드 | 먼저 Supervised로 바꾸고 Apply하세요. 이전 CLI는 v2 `settings.toml`을 불완전한 설정으로 읽습니다. 다운그레이드한 뒤 이전 버전에서 Configure를 실행해 그 버전의 composite 구성을 복원하세요. |
+| `arc-pair`가 없는 버전으로 다운그레이드 | 먼저 열린 짝을 끝내거나 취소하세요. 이전 버전은 `arc-pair`를 지우지 않습니다. 다운그레이드한 뒤 직접 지우세요. Claude Code에서는 `claude mcp remove arc-pair -s user`를 실행하고 `settings.json`의 `permissions.allow`에서 `mcp__arc-pair__pair_send`와 `mcp__arc-pair__pair_wait`를 지웁니다. Codex에서는 `config.toml`의 `[mcp_servers.arc-pair]` 표를 지웁니다. |
 | 업그레이드한 뒤 | `arc` → Status에서 MCP 서버를 재시작하세요. `MCP server`를 `Off`로 바꾸고 `Apply`를 선택한 뒤 확인하세요. 그런 다음 `On`으로 바꾸고 다시 `Apply`를 선택한 뒤 확인하세요. |
 | MCP가 Off이거나 연결되지 않음 | 워크플로가 중단됩니다. `arc` → Status에서 복구하거나, 업데이트가 있으면 같은 화면에서 `Upgrade`를 선택하세요. |
 
@@ -209,7 +221,8 @@ TUI의 강제 종료 흐름에서는 사용자 확인을 받은 뒤 실행 중�
 | 서버 실행 위치 | 호스트 CLI 샌드박스 밖에서 사용자 계정 권한으로 실행됩니다. ARC MCP를 켜면 이 실행 방식을 승인하게 됩니다. |
 | 호출 주체 | Orchestrator만 호출합니다. Orchestrator는 로컬 ARC MCP 서버의 도구를 호출하고, 서버는 코어 API를 직접 호출합니다. |
 | 여러 워크플로 | `arc_status_batch`로 상태를 조회합니다. |
-| CLI 사용 | `event`가 없고 `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는 `observe` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. |
+| 이미 정한 호출 여러 개 | `arc_batch`가 최대 10개를 순서대로 실행하고, 허용되지 않은 첫 단계에서 멈춥니다. 새 권한을 주지는 않습니다. client에서 개별 ARC 도구를 막아 두었다면 `arc_batch`도 함께 막으세요. 막아 둔 도구를 이 도구로 실행할 수 있기 때문입니다. |
+| CLI 사용 | `waitMs`가 플랫폼의 `observeWaitLimitMs`를 초과하는, `event` 없는 `observe` 대기와 `pair-status` 대기에만 사용합니다. 한도는 `arc_system_status`로 확인합니다. 거부된 호출 결과의 `limitMs`로도 확인할 수 있습니다. `pair-status`는 최대 65분까지 기다릴 수 있습니다. |
 | 그 밖의 argv 명령 | `cli_command_not_supported`와 종료 코드 2를 반환합니다. |
 | MCP Off 또는 연결 불가 | 워크플로가 중단됩니다. `arc` TUI에서 복구하세요. |
 
@@ -278,6 +291,163 @@ Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패�
 | 디스패치 worktree에서 직접 커밋한다면, 현재 브랜치에서 fast-forward 커밋만 하고, Implementer와 `allowedPaths`가 비어 있지 않은 Tester의 `allowedPaths` 안에서만 하세요. | amend, rebase, reset, 브랜치 전환, `.git/config` 쓰기(`git push -u` 포함)를 피하세요. |
 | bridge 작업을 격리하려면 연결된 worktree를 사용하세요. | 디스패치 체크아웃에 호스트 권한 규칙을 저장하지 마세요. Claude Code의 “don't ask again”은 `.claude/settings.local.json`을 바꿀 수 있고, 디스패치를 `permission_violation_observed`로 실패시킵니다. |
 
+### 구현–검증 짝
+
+plan 작업 하나의 Implementer와 작업별 Tester는 짝으로 묶여 결과와 지적을 직접 주고받을 수 있습니다. 최종 검증에서 나온 수정, 최종 리뷰에서 나온 수정, plan 없는 작업도 짝으로 처리합니다. 설계, spec, plan을 쓰는 동안에는 작성하는 역할이 Scouter나 Architect에게 직접 물을 수도 있습니다. 최종 리뷰 중에는 Reviewer가 최종 Tester에게 승인된 검사를 실행해 달라고 요청할 수 있습니다. 그 밖의 일은 지금처럼 Orchestrator가 전달합니다.
+
+#### 여섯 짝과 지원 환경
+
+| 짝 | 역할 | 여는 때 | 설명 |
+|---|---|---|---|
+| 작업별 수정 | Implementer와 작업별 Tester | 작업을 배정할 때 | [사용 흐름](#사용-흐름) |
+| 최종 검증 수정 | Implementer와 새 최종 Tester | 최종 검증에서 새 실패가 나왔을 때 | [최종 단계의 수정](#최종-단계의-수정) |
+| 리뷰 수정 | Implementer와 같은 Reviewer, 그리고 Tester | 고칠 리뷰 지적이 정해졌을 때 | [최종 단계의 수정](#최종-단계의-수정), [plan 없는 작업](#plan-없는-작업) |
+| 조사 질문 | Architect 또는 Planner와 Scouter | 질문이 필요할 수 있는 초안을 배정할 때 | [초안을 쓰는 동안의 질문](#초안을-쓰는-동안의-질문) |
+| 문서 질문 | Planner와 승인된 문서를 쓴 Architect | 질문이 필요할 수 있는 plan 초안을 배정할 때 | [초안을 쓰는 동안의 질문](#초안을-쓰는-동안의-질문) |
+| 관찰 요청 | Reviewer와 이미 끝난 최종 Tester | plan 작업의 최종 Reviewer를 배정할 때 | [최종 리뷰 중의 검사 요청](#최종-리뷰-중의-검사-요청) |
+
+| 환경 | 짝 |
+|---|---|
+| Claude CLI나 Codex CLI 호스트, Mixed 라우팅, 모든 역할이 Claude나 Codex | 여섯 짝 모두. 네이티브와 bridge를 어떻게 섞어도 됩니다. 최종 검증 수정에는 ARC 기록이 필요합니다. |
+| Claude CLI나 Codex CLI 호스트, Standalone | 여섯 짝 모두. 그 호스트의 네이티브 역할만 들어갑니다. 최종 검증 수정에는 ARC 기록이 필요합니다. |
+| Gemini나 Grok에서 실행하는 역할, Gemini·Grok 호스트, 데스크톱 앱, Windows | 열지 않음 |
+| Linux | 설계상 macOS와 같지만 실제 짝으로 확인하지는 않음 |
+
+#### 사용 흐름
+
+1. Orchestrator가 작업을 배정할 때 `arc_pair_open`으로 짝을 엽니다. 따로 실행할 명령은 없습니다.
+2. 구현 → 검증 → 수정 → 재검증이 이어집니다. 수정은 최대 3번, 검증은 최대 4번입니다. 분리된 전달 프로그램이 메시지를 넘기고, bridge 역할을 실행·재개하고, 검사 결과를 기록합니다.
+3. 사람이나 Orchestrator가 처리할 일이 생기면 짝이 멈춥니다. Orchestrator가 이유를 해결하고 재개합니다.
+4. 필수 검사가 마지막 파일 상태에서 모두 통과하고, 최종 단계로 넘긴 기준을 뺀 모든 기준이 충족되면 짝이 `passed`로 끝납니다. 이것은 수락이 아닙니다. Orchestrator가 파일 상태, 필수 검사, 남은 지적, 범위 밖 변경을 확인하고 diff를 읽은 뒤 수락합니다.
+   stage한 파일의 확인이 빠지지 않았는지, 미뤄 둔 지적을 사용자가 모두 결정했는지도 확인합니다. 리뷰 수정에서는 필수 검사의 의미가 다릅니다. [최종 단계의 수정](#최종-단계의-수정)의 5번을 보세요.
+
+- 열 수 없으면 Orchestrator가 이유를 한 줄로 알리고 기존 방식으로 진행합니다.
+- 열려 있거나 멈춘 수정 짝은 차례 사이에도 동시 실행 자리를 2개 차지합니다. 모든 역할이 bridge이면 1개입니다. 질문 짝과 관찰 짝은 묻는 역할이 1개, 답하려고 켜져 있는 네이티브 역할이 각각 1개를 차지합니다. bridge는 실행 중에만 1개를 차지합니다.
+- 짝이 열려 있거나 멈춰 있으면 런타임 교체와 Mixed 라우팅 변경이 막힙니다. Mixed 라우팅에서는 작업별 짝과 최종 검증 실패를 고치는 짝이 최종 Reviewer 시작도 막습니다. 질문 짝은 막지 않습니다. 관찰 짝은 bridge Tester가 실행 중일 때만 다른 Reviewer의 시작을 막습니다. 리뷰 수정 짝에서 이미 일하는 Reviewer는 계속 진행합니다.
+- 짝이 있는 worktree에서 직접 커밋하려면 먼저 Orchestrator에게 모든 짝을 멈추게 하세요. 차례 도중에 커밋하면 짝이 끝나거나 검증을 다시 해야 할 수 있습니다. 질문 짝과 관찰 짝에서 묻는 네이티브 역할의 차례에는 시간 제한이 없어 그 역할이 다음 메시지를 보낼 때에야 짝이 멈출 수 있으므로, 커밋을 미룰 수 없으면 Orchestrator에게 그 짝을 취소하게 하세요. 그러면 그 역할은 짝 없이 초안이나 리뷰를 마칩니다. 초안은 다음 짝에서 이어 갈 수도 있습니다. ARC 기록을 거치지 않은 커밋 뒤에 `record_held`로 멈춘 짝은 취소만 할 수 있습니다.
+
+#### 최종 단계의 수정
+
+| 고치는 것 | 역할 | 흐름 |
+|---|---|---|
+| 최종 검증의 새 실패 | Implementer와 새 최종 Tester | 수정 → 재검증 |
+| 최종 리뷰의 지적 | Implementer, 같은 Reviewer, 이미 끝난 최종 Tester | 수정 → 리뷰. Tester는 stage한 파일을 확인해야 할 때만 일합니다. |
+
+1. Orchestrator가 지적과 후속 작업을 등록한 뒤 짝을 엽니다. `medium`과 `low` 리뷰 지적 중 무엇을 고칠지는 사용자가 정합니다.
+2. 수정은 최대 3번입니다. Reviewer는 Implementer에게 최대 3번 질문할 수도 있으며, 답변은 수정 횟수에 넣지 않습니다.
+3. 허용된 경로 안에서 새로 나온 `critical`과 `high` 지적은 같은 짝에서 이어서 고칩니다. 경로 밖이면 짝이 끝나고 Orchestrator가 알립니다. 새로 나온 `medium`과 `low` 지적은 `deferredFindingIds`에 모입니다. Orchestrator는 최종 수락 전에 이 지적들을 어떻게 할지 사용자에게 묻습니다.
+4. 기존 파일의 내용만 바뀌었거나 모든 변경이 이미 stage되어 있으면 마지막 통과 뒤 짝이 바로 끝납니다. 그 밖에 파일을 추가하거나 삭제했거나, 이름의 대소문자만 바뀌었거나, 파일 모드가 바뀌었으면 짝이 `staging`으로 멈춥니다. Orchestrator가 알려 준 경로를 한 번 stage하고 재개하면, 최종 Tester가 stage한 파일을 한 번 확인합니다. 이 확인이 실패하면 같은 수정 한도 3번 안에서 이어서 고칩니다.
+5. 리뷰 수정에서는 최종 Tester가 stage한 파일을 확인할 때만 검사를 실행합니다. 이 확인이 없었다면 `requiredChecksPassed`는 Reviewer가 현재 파일을 통과시켰다는 뜻일 뿐, 검사를 실행했다는 뜻이 아닙니다.
+
+마지막 통과부터 커밋까지는 그 worktree에서 파일을 바꾸거나 커밋하지 마세요. 내용이나 HEAD가 마지막 통과 때와 다르면 ARC가 수락을 거부합니다.
+
+#### plan 없는 작업
+
+- plan 없는 작업에도 짝을 엽니다. 리뷰 수정은 Implementer → Tester → Reviewer 순서로 진행합니다. 동작을 바꾸지 않는 수정은 Tester를 건너뛸 수 있습니다.
+- 이 작업에는 cooperative 기록이 없어서 ARC가 잘못된 수락을 막지 못합니다. Orchestrator가 수락 전에 짝의 결과, 파일 상태, 남은 지적, diff를 직접 확인합니다.
+- 마지막 수정이 Tester를 건너뛰었으면, 최종 파일에서 필수 검사를 실행하지 않았으므로 통과하지 않은 것으로 표시됩니다. 이때 Orchestrator는 Reviewer의 통과와 파일 상태를 보고 판단합니다.
+
+#### 초안을 쓰는 동안의 질문
+
+설계, spec, plan을 쓰는 역할은 Orchestrator를 거치지 않고 다른 역할에게 물을 수 있습니다.
+
+| 묻는 역할 | 답하는 역할 | 묻는 내용 |
+|---|---|---|
+| Architect 또는 Planner | Scouter | 승인된 폴더와, 허용한 경우 웹에서 하는 넓은 조사 |
+| Planner | 승인된 spec이나 설계를 쓴 Architect | 승인된 문서의 내용만 |
+
+1. Orchestrator가 초안을 배정할 때 짝을 엽니다. 이때 승인된 문서, 조사할 폴더, 웹 사용 여부를 정합니다.
+2. 질문과 답이 번갈아 이어집니다. 어느 역할도 파일을 바꾸지 않습니다.
+3. 초안이 준비되면 짝이 `passed`로 끝납니다. 초안은 최종 보고로 Orchestrator에게 전달됩니다. 짝 자체에는 수락할 것이 없습니다.
+4. Architect가 승인된 문서를 바꿔야 하거나 근거가 서로 충돌한다고 답하면 짝이 끝나고 Orchestrator가 이어받습니다. 승인한 범위를 넘는 변경이면 사용자에게 묻습니다.
+
+| 한도 | 기본값 | 바꾸는 방법 |
+|---|---|---|
+| Scouter에게 하는 요청 | 3번. 요청마다 질문 1~3개 | `limits.maxRequests`, 1~10 |
+| Architect에게 하는 요청 | 3번. 요청마다 질문 1~3개 | 바꿀 수 없음 |
+| Scouter의 답 하나에 읽는 횟수 | 약 30번 | `limits.maxReads`, 1~200. 지침일 뿐이며 ARC가 횟수를 세지는 않습니다. |
+| 답 하나의 시간 | 20분 | 네이티브 역할이면 짝이 멈춘 뒤 1~60분 늘릴 수 있습니다. bridge이면 짝이 끝납니다. |
+
+- 한도는 짝을 열 때만 정합니다. 재개로는 늘릴 수 없습니다. Scouter에게 더 물어야 하면 Orchestrator에게 짝을 끝내고 한도를 높인 다음 짝을 열게 하세요. 이미 쓴 요청은 계속 셉니다.
+- 한도를 넘는 요청을 보내면 짝이 `request_limit_reached`로 끝납니다.
+- 묻는 네이티브 역할이 자기 일을 하는 시간에는 제한이 없습니다. bridge는 차례마다 20분입니다.
+- 네이티브 역할은 다음 질문을 최대 65분 기다립니다. 그 뒤에는 역할이 끝나고 짝은 열린 채로 남으며, 질문이 오면 Orchestrator가 다시 깨웁니다.
+- Architect를 깨울 수 없어도 새 Architect를 만들지 않습니다. Orchestrator가 짝을 취소하고 질문을 직접 처리한 뒤 Architect 없이 새 짝을 엽니다.
+
+#### 최종 리뷰 중의 검사 요청
+
+최종 Reviewer는 검사를 실행하지 않습니다. plan 작업에서는 이미 끝난 최종 Tester에게 검사를 실행해 달라고 직접 요청할 수 있습니다.
+
+1. Orchestrator가 최종 Reviewer를 배정할 때 짝을 엽니다. 이때 Reviewer가 요청할 수 있는 승인된 검사를 정합니다.
+2. Reviewer는 요청마다 검사 하나를 요청합니다. Tester는 현재 파일에서 그 검사를 실행하거나 재현하고, 명령, 종료 코드, 증거 파일의 경로로 답합니다.
+3. Reviewer는 답을 리뷰에 반영합니다. 리뷰가 준비되면 짝이 `passed`로 끝나고, 리뷰는 최종 보고로 Orchestrator에게 전달됩니다.
+
+관찰은 이전 판정을 바꾸지 않고, 새 최종 검증으로 세지 않으며, Reviewer의 확인을 대신하지 않습니다.
+
+- 요청은 최대 3번이며 바꿀 수 없습니다. 한 번 더 요청하면 짝이 `request_limit_reached`로 끝납니다. 전체 회귀는 실행하지 않습니다.
+- Tester가 답 하나에 쓸 수 있는 시간은 60분입니다. 네이티브 Reviewer가 자기 일을 하는 시간에는 제한이 없고, bridge는 차례마다 20분입니다.
+- 관찰 중에 파일이 바뀌면 그 답은 세지 않습니다. 짝이 `content_changed`로 멈추고, 재개하면 요청 횟수를 쓰지 않고 검사를 다시 실행합니다.
+- bridge Tester가 실행되는 동안 허용된 경로 밖의 파일이 바뀌면 짝이 대신 `execution_failed`로 끝날 수 있습니다. Orchestrator는 파일이 바뀐 까닭을 먼저 확인합니다.
+- 실행이 실패하거나 취소된 bridge Tester는 관찰이나 stage한 파일의 확인에 다시 쓸 수 없습니다(`member_not_ready`).
+- submodule이 있거나, Git이 무시하지 않는 심볼릭 링크나 중첩 저장소가 있는 저장소에서는 ARC가 파일 상태를 읽지 못합니다. 이때 짝은 `record_held`(`fingerprint_unavailable`)로 멈추고, 재개해도 같습니다. Orchestrator가 짝을 취소하고 요청을 직접 처리합니다.
+- Standalone에서는 어느 Tester를 지정했는지, Reviewer가 이미 일하고 있는지를 ARC가 확인하지 않습니다. 둘 다 Orchestrator가 확인합니다.
+
+#### Standalone의 짝
+
+Mixed 라우팅이 없어도 Claude CLI나 Codex CLI 호스트 하나의 네이티브 역할끼리 짝으로 일할 수 있습니다. 흐름과 한도는 같습니다.
+
+1. Orchestrator가 먼저 짝을 열고, 받은 token을 넣어 역할을 켭니다.
+2. 켠 직후 `attach`로 역할을 연결합니다. Claude에서는 agent ID, Codex에서는 thread ID를 씁니다. 역할은 같은 token을 계속 씁니다.
+3. Tester처럼 나중에 시작하는 역할은 차례가 왔을 때 같은 방법으로 켜고 연결합니다.
+4. 이미 연결한 역할을 다시 깨울 때는 `attach`가 새 token을 돌려줍니다.
+
+- ARC 기록이 있는 작업에서는 첫 결과가 Implementer의 ID를 최대 5분 기다립니다. 그 뒤에는 짝이 `native_absent`로 멈추고, `attach`하면 이어집니다.
+- bridge 역할은 들어갈 수 없습니다(`standalone_native_only`).
+- Standalone에는 디스패치 기록이 없습니다. 같은 일을 맡은 두 번째 역할이나 너무 이른 최종 Reviewer를 ARC가 막지 않으며, 동시 실행 자리는 짝의 것만 셉니다. 나머지는 Orchestrator가 직접 확인합니다.
+- 작업에 ARC 기록이 없으면 ARC가 잘못된 수락도 막지 못합니다. [plan 없는 작업](#plan-없는-작업)의 확인 방법을 따릅니다.
+- Mixed 라우팅 설정이 있지만 손상되었으면 짝을 열지 않습니다(`activation_unverified`).
+
+#### `arc-pair` 서버와 권한
+
+ARC는 `arc`가 등록된 Claude Code와 Codex에 stdio 서버 `arc-pair`를 함께 등록합니다. 도구는 `pair_send`와 `pair_wait` 둘뿐이며, 파일 편집이나 명령 실행 기능은 없습니다. Windows, Gemini, Grok에는 등록하지 않습니다. 직접 만든 `arc-pair` 항목은 그대로 두며, 이때 그 호스트의 네이티브 역할은 짝에 들어갈 수 없습니다.
+
+| 플랫폼 | 추가되는 권한 | 되돌리는 방법 |
+|---|---|---|
+| Codex | `config.toml`의 `[mcp_servers.arc-pair]`에 `default_tools_approval_mode = "approve"`를 넣습니다. 이 서버의 두 도구만 승인 창 없이 실행되며, 다른 서버와 도구에는 영향이 없습니다. | 값을 `"prompt"`로 바꾸세요. ARC는 처음 등록할 때만 이 값을 쓰고, 이후에는 바꾼 값을 유지합니다. |
+| Claude Code | `settings.json`의 `permissions.allow`에 `mcp__arc-pair__pair_send`와 `mcp__arc-pair__pair_wait`를 더합니다. 다른 도구를 허용하거나 `defaultMode`를 바꾸지 않습니다. | 두 규칙을 지우세요. ARC는 지운 규칙을 다시 넣지 않습니다. |
+
+- 권한을 되돌리면 호스트가 도구 호출마다 승인을 요구할 수 있고, 답이 없으면 짝이 멈출 수 있습니다.
+- ARC는 Claude Code 세션 밖의 터미널에서 설치하세요. Claude Code는 세션 안에서 실행한 등록을 거부하며, ARC는 이유를 `inside_client_session`으로 표시합니다.
+- 등록을 바꾼 뒤에는 새 세션을 여세요.
+- 짝 기록은 `~/.arc/pairs`에 있습니다. 같은 사용자 권한으로 실행되는 프로세스는 이 폴더에 직접 쓸 수 있으며, ARC는 이를 막지 못합니다. 짝 token은 역할 혼동을 막는 장치이며 신원 증명이 아닙니다.
+
+#### 짝이 멈췄을 때
+
+Orchestrator가 아래 행동을 하고 재개합니다. 끝난 짝은 재개할 수 없습니다.
+
+| 이유 | 행동 |
+|---|---|
+| `requested` | 멈춘 목적인 커밋 등을 끝낸 뒤 재개합니다. |
+| `staging` | 알려 준 경로만 stage하고 재개합니다. 최종 단계의 수정이 마지막으로 통과한 뒤라면, 이어서 최종 Tester가 stage한 파일을 한 번 확인합니다. |
+| `native_absent` | 네이티브 역할을 다시 연결(`attach`)하고 새 token으로 깨웁니다. Standalone의 첫 `attach`는 새 token을 주지 않으므로 역할이 가진 token을 그대로 씁니다. |
+| `turn_overdue` | 차례 시간을 1~60분 늘리거나 취소합니다. |
+| `out_of_scope_change` | 범위 밖 파일을 누가 바꿨는지 확인하고 메모를 남겨 재개합니다. 재개하면 현재 내용이 새 기준이 됩니다. |
+| `content_changed` | Architect에게 묻는 중에 나온 `reference_changed`는 승인된 문서가 바뀌었다는 뜻입니다. 승인된 내용으로 되돌리고 재개합니다. 새 내용이 승인되었으면 취소하고 그 내용으로 새 짝을 엽니다. 관찰 짝에서는 Tester가 검사하는 동안 파일이 바뀐 것입니다. 까닭을 확인하고 재개하면 검사를 다시 실행합니다. 수정 짝에서는 검증 중에 파일이 바뀐 것입니다. 재개하면 다시 검증합니다. 최종 단계의 수정이 이미 통과했고 stage한 파일의 확인을 기다리던 중이라면, 통과한 내용으로 되돌리고 stage한 뒤 재개합니다. 되돌릴 수 없으면 취소합니다. |
+| `baseline_worktree`, `deferred_overlap` | 역할이 알린 문제를 해결하고 메모를 남겨 재개합니다. |
+| `secret_detected` | 비밀값이 넘어가지 않도록 원인을 없애고 메모를 남겨 재개합니다. |
+| `environment_blocked` | 로그인 만료처럼 표시된 원인을 해결합니다. `worktree_busy`는 같은 worktree에서 네이티브 Implementer가 일하고 있어 질문 짝이나 관찰 짝의 bridge 역할을 시작할 수 없다는 뜻입니다. 그 Implementer가 끝난 뒤 재개합니다. 역할이 알린 문제이면 메모도 남깁니다. 해결할 수 없으면 취소합니다. |
+| `capacity_exhausted` | 동시 실행 자리를 비우고 재개합니다. |
+| `relay_lost` | 전달 프로그램이 두 번 중단됐습니다. 상태를 확인하고 재개합니다. |
+| `delivery_uncertain` | bridge가 차례를 받았는지 확실하지 않습니다. 실제로 시작한 경우에만 재개할 수 있고, 아니면 취소합니다. |
+| `record_held` | ARC 기록이 요청을 거부했거나 HEAD가 바뀌었습니다. 표시된 원인을 해결하고 재개합니다. 기록을 거치지 않은 커밋이 원인이면 취소합니다. 저장소에 submodule이 있거나 Git이 무시하지 않는 심볼릭 링크나 중첩 저장소가 있어 관찰 짝이 `fingerprint_unavailable`로 멈춘 때에도 취소합니다. |
+
+#### 짝 중단과 되돌리기
+
+- 짝 하나를 중단하려면 Orchestrator에게 취소하게 하세요. 짝을 취소해도 바뀐 파일은 남습니다. 짝에 든 디스패치 하나를 취소해도 짝 전체가 끝납니다.
+- 짝 없이 일하려면 Orchestrator에게 그렇게 말하세요. 그러면 Orchestrator가 역할을 각각 배정하고 결과를 기존 방식으로 전달합니다.
+- 추가된 권한을 되돌리려면 [`arc-pair` 서버와 권한](#arc-pair-서버와-권한)을 보세요.
+- 짝이 없는 버전으로 돌아가려면 [업그레이드와 다운그레이드](#업그레이드와-다운그레이드)를 보세요.
+
 ### Watch
 
 대화형 터미널에서 `arc watch`를 실행합니다. Claude와 Codex 세션을 지원합니다. Gemini와 Grok은 사용할 수 없음으로 표시되며 worktree 활동에 포함되지 않습니다. 기록과 출력 옵션은 `arc watch --help`로 확인하세요.
@@ -289,13 +459,13 @@ Orchestrator는 어떤 worktree를 작업 공간으로 쓰는 bridge 디스패�
 | 소스 | 지원 플랫폼의 대화 기록과 디스패치 lease/산출물. Codex Desktop 세션은 제외됩니다. |
 | 범위 | Watch는 선택한 Git worktree 하나, 또는 Git 밖에서는 현재 디렉터리를 따라갑니다. 선택기는 위치와 상관없이 연결된 worktree를 나열하고 현재 worktree를 기본 선택합니다. 다른 worktree는 선택 범위 밖입니다. 이벤트는 발생 시점의 세션 작업 디렉터리를 사용합니다. 디스패치는 워크플로 대상이나, 디스패치 산출물에 연결된 범위 내 세션으로 매칭됩니다 |
 | Anchor | 디스패치 기록은 Mixed anchor 홈에서 읽습니다. 후보가 여러 개면 watch는 `dispatch store ambiguous`를 표시하고 다른 소스는 계속 보여 줍니다. |
-| 표시 | 메시지, SKILL·PLUGIN 줄, 디스패치 기록, 파일 변경. USER, AGENT, PROMPT 메시지는 전체가 표시되며, 역할을 알면 메시지 위 줄에 역할 배지가 따로 표시됩니다. EDIT/CREATE/DELETE는 모든 경로를 나열합니다. 경로가 둘 이상이면 `•` 항목으로, 하나면 글머리 기호 없이 표시합니다. 다른 이벤트는 한 줄로 표시합니다. |
+| 표시 | 메시지, SKILL·PLUGIN 줄, 디스패치 기록, 파일 변경. USER, AGENT, PROMPT 메시지는 전체가 표시되며, 역할을 알면 메시지 위 줄에 역할 배지가 따로 표시됩니다. EDIT/CREATE/DELETE는 모든 경로를 나열합니다. 경로가 둘 이상이면 `•` 항목으로, 하나면 글머리 기호 없이 표시합니다. CREATE와 EDIT는 줄 수를 알 수 있으면 파일 이름 뒤에 추가되고 삭제된 줄 수를 보여 줍니다. 다른 이벤트는 한 줄로 표시합니다. |
 | 숨김 | 도구·명령 출력, 스킬 정의·인자, MCP 인자·결과를 숨깁니다. ARC 서버 도구 호출은 예외로 명령과 허용 목록에 있는 식별자만 표시합니다. 추론은 verbose에서만 표시합니다. 비밀 정보 마스킹은 JSON에서도 완전하지 않습니다. |
 | 읽기 전용 | 제한된 Git 탐색·나열 외에는 네트워크나 CLI를 쓰지 않으며, 쓰기도 하지 않습니다 |
 | 화면 | TTY에서 Watch는 기본으로 전체 화면으로 열립니다. 위로 스크롤하면 현재 위치를 유지하고 상태 블록 위에 `Jump to bottom (click)`이 표시됩니다. 이 안내를 클릭하거나 End를 누르면 새 이벤트를 다시 따라갑니다. 종료 시 최근 이벤트를 최대 5000개까지 터미널에 다시 출력합니다. `--inline`, `--json`, 비 TTY 출력, `TERM=dumb`에서는 기존 스크롤 출력을 사용합니다. TTY/너비에 맞춰 메시지와 파일 목록을 줄바꿈합니다. TTY에서는 하단 상태 블록에 지켜보는 경로가 표시되고, 턴이 진행 중이면 그 아래 `working…`이 표시됩니다. `working…`은 인터럽트 후 또는 5분 동안 활동이 없으면 사라집니다. JSON v1은 메시지 줄과 절대 경로를 보존합니다. 그 밖의 텍스트는 1000 코드 포인트로 제한됩니다. TTY에서 Watch가 비정상 종료되면 터미널을 복구하며, 번호가 `n`인 신호로 종료되면 종료 코드는 `128+n`입니다. |
 | 키 | 전체 화면에서는 마우스 휠, ↑/↓, PgUp/PgDn, Home, End로 스크롤합니다. Ctrl-L은 TTY에서 화면을 지우며, 전체 화면에서는 보관된 이벤트 기록도 비웁니다. Watch 중 Ctrl-C나 종료 신호는 상태 코드 0으로 종료합니다. |
 | 시작과 기록 | 플랫폼을 선택하면 시작 요약에 범위, 브랜치, 플랫폼, 키가 표시됩니다. 이벤트는 그 아래에 나타납니다. |
-| 셸 감지 | Git 파일 목록과 메타데이터로 수정을 추정하며, 외부 수정이나 중복 가능성도 포함됩니다. 무시된 경로, 바뀌지 않은 fingerprint, Git이 아닌 루트는 놓칩니다. 파일이 20,000개를 넘거나 목록 조회가 세 번 연속 실패하면 셸 감지를 끕니다. 추정된 JSON 이벤트에는 `inferred:true`가 붙습니다. |
+| 셸 감지 | Git 파일 목록과 메타데이터로 수정을 추정하며, 외부 수정이나 중복 가능성도 포함됩니다. 파일 내용은 바뀐 줄을 셀 때만 읽습니다. 무시된 경로, 바뀌지 않은 fingerprint, Git이 아닌 루트는 놓칩니다. 파일이 20,000개를 넘거나 목록 조회가 세 번 연속 실패하면 셸 감지를 끕니다. 추정된 JSON 이벤트에는 `inferred:true`가 붙습니다. |
 
 TUI에서는 메뉴 행을 클릭해 선택과 실행을 한 번에 하고, 체크리스트 행을 클릭해 체크 상태를 바꾸거나 Configure 도식의 카드를 클릭해 열 수 있습니다. 마우스 휠로 메뉴를 스크롤합니다. 터미널 텍스트를 선택하려면 Shift(iTerm2에서는 Option)를 누른 채 드래그하세요.
 
@@ -320,7 +490,7 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 └──────────────────────────────────────────────────────────────────────────┘
 11:58:00 CODEX  USER     Update the test guide.
 11:58:01 CODEX  SKILL    arc
-11:58:30 CODEX  EDIT     app/docs/testing.md
+11:58:30 CODEX  EDIT     app/docs/testing.md +12 -35
 11:58:31 CODEX  AGENT    Updated the test guide.
 ```
 
@@ -331,7 +501,7 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 | KIND | 의미 |
 |---|---|
 | USER | 사용자 메시지 |
-| AGENT | 에이전트 메시지(알려진 경우 ARC 역할 접두어) |
+| AGENT | 에이전트 메시지(알려진 경우 ARC 역할 접두어), 또는 역할 짝의 메시지와 상태 변화 |
 | PROMPT | 에이전트가 생성해 하위 세션에 보낸 프롬프트(`--json` 출력의 `kind: "prompt"`) |
 | SESSION | 세션 |
 | TURN | 턴 시작 |
@@ -344,13 +514,29 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 | KIND | 의미 |
 |---|---|
 | CMD | 명령; 성공한 Claude rm의 리터럴 대상은 파일 시스템 감사가 아님 |
-| EDIT | 파일 수정 |
+| EDIT | 파일 수정; Claude의 수정은 성공했을 때 표시되고, 실패하면 TOOL!만 표시 |
 | CREATE | 파일 생성 |
 | DELETE | 파일 삭제 |
 | TOOL | 도구 호출 |
 | SKILL | 스킬 호출; Codex의 스킬 전용 읽기는 턴별로 중복 제거; verbose에서는 CMD도 표시 |
 | PLUGIN | 플러그인 호출 |
 | TOOL! | 도구 실패 |
+
+CREATE는 새 파일의 줄 수를 `+12`처럼 보여 줍니다. EDIT는 추가된 줄과 삭제된 줄을 `+12 -35`처럼 보여 주고, 0인 쪽은 뺍니다. 한 줄을 고치면 `+1 -1`입니다. 숫자는 그 파일을 그때 한 번 바꾼 양이며, 누적 합계가 아닙니다. DELETE에는 숫자가 없습니다.
+
+셸 감지로 찾은 변경에도 숫자가 나옵니다. Watch는 파일 내용을 메모리에 두고, 바로 전 검사 때 읽은 내용과 비교합니다. 그래서 watch를 켜기 전에 이미 고친 파일이 있거나 중간에 `git add`나 커밋을 해도 숫자는 달라지지 않습니다. 두 검사 사이에 한 파일을 여러 번 고치면 한 줄로 나오고, 숫자는 두 검사 사이의 순변화입니다. 넣었다가 다시 지운 줄은 세지 않습니다. 파일 내용은 디스크에 저장하지 않습니다.
+
+셸 감지에서 다음 경우에는 파일 이름만 표시합니다.
+
+- 이전 내용이나 지금 내용을 모를 때. 파일을 읽지 못했거나 읽는 동안 파일이 바뀐 경우입니다.
+- 바이너리 파일, UTF-8이 아닌 파일, 심볼릭 링크이거나 그 아래에 있는 파일일 때.
+- `touch`나 권한 변경처럼 바뀐 줄이 없을 때.
+- 파일이 1 MiB보다 크거나, 지켜보는 모든 worktree의 보관 내용이 64 MiB를 넘게 될 때.
+- 다른 줄이 너무 많거나, 한 번의 검사에서 파일을 비교하는 시간이 모두 합쳐 0.2초를 넘을 때.
+
+세션 기록에서 읽은 변경은 기록으로 줄 수를 알 수 없으면 파일 이름만 표시합니다. 노트북 수정, 이전 내용이 기록에 없는 파일 덮어쓰기가 그렇습니다. 기록에 diff가 없을 때는 일치하는 부분을 모두 바꾼 수정과, MultiEdit 한 번으로 여러 곳을 고친 수정도 파일 이름만 표시합니다.
+
+Claude의 다른 수정은 기록에 diff가 없으면 수정 전후의 텍스트를 비교해 줄 수를 셉니다. 수정한 텍스트가 줄 중간에서 시작하거나 끝나면 이 숫자는 실제 변경과 조금 다를 수 있습니다. 텍스트만으로 셀 수 없는 것이 분명하거나 다른 줄이 너무 많으면 파일 이름만 표시합니다. 이 숫자는 `--json`과 `arc_watch_events`에는 나오지 않으며, 이 둘은 파일 내용을 읽지 않습니다.
 
 디스패치, 결정, 기타 이벤트
 
@@ -363,6 +549,12 @@ app/.gemini/worktrees/docs   docs/refresh      (no recent activity)
 | NOTICE | 알림 |
 | SETTINGS | 설정 |
 | ITEM | 기타 항목 |
+
+역할 짝의 AGENT 줄은 `~/.arc/pairs`의 짝 기록에서 읽습니다. 메시지에는 보낸 역할과 받는 역할, 그리고 내용만 나옵니다. 기본 화면은 긴 글을 400자로 줄이고 지적을 다섯 개까지 보여 주며, verbose는 전부 보여 줍니다. 열림, 멈춤, 재개, 끝남을 알리는 줄에는 짝 ID가 나옵니다. 시작할 때는 최근 10분의 일을 `--tail` 안에서 보여 줍니다. 짝의 worktree가 범위 안에 있고 역할 중 하나라도 선택한 플랫폼에서 실행되면 표시합니다. 메시지는 보낸 역할의 플랫폼을 선택했을 때만 나옵니다. 이 줄의 Markdown은 렌더링하지 않습니다.
+
+`--json`과 `arc_watch_events`에서 짝 이벤트는 `kind: "pair"`, `source: "pair"`이고 `pairId`, `pairKind`, `pairEvent`(`opened`, `message`, `paused`, `resumed`, `ended`), `seq`, `from`, `to`, `messageKind`, `result`, `reason`, `taskId`가 더해집니다. 값이 없는 필드는 빠집니다.
+
+역할이 쓴 `arc-pair-message` 블록과 relay의 차례 안내는 표시하지 않으며, 짝 token은 가립니다. 성공한 `pair_send`와 `pair_wait` 호출은 verbose에서만 보입니다.
 
 TTY에서 색상이 켜져 있으면 watch는 AGENT와 PROMPT 메시지의 Markdown을 렌더링합니다. `NO_COLOR`, 파이프 출력, `--json`은 Markdown 원문을 유지합니다.
 

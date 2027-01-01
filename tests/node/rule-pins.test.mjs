@@ -181,14 +181,14 @@ test('effective sections join platform and shared parts', (t) => {
   const local = '## Scope\nPlatform text\n## Next\nOther text';
   const shared = '# Shared\n## Scope\nFirst part\n### Details\nMore details\n## Scope\nSecond part\n# End';
   for (const [directory, filename, text] of [
-    ['codex', 'handoff.md', local], ['shared', 'handoff-common.md', shared],
+    ['codex', 'planning.md', local], ['shared', 'planning-common.md', shared],
   ]) {
     const references = path.join(temp, directory, 'skill', 'references');
     fs.mkdirSync(references, { recursive: true });
     fs.writeFileSync(path.join(references, filename), text);
   }
-  assert.equal(effectiveText('codex', 'handoff', temp), `${local}\n${shared}`);
-  assert.equal(effectiveSection('codex', 'handoff', '## Scope', temp),
+  assert.equal(effectiveText('codex', 'planning', temp), `${local}\n${shared}`);
+  assert.equal(effectiveSection('codex', 'planning', '## Scope', temp),
     '## Scope\nPlatform text\n## Scope\nFirst part\n### Details\nMore details\n## Scope\nSecond part');
-  assert.throws(() => effectiveSection('codex', 'handoff', '## Missing', temp), /Missing heading/);
+  assert.throws(() => effectiveSection('codex', 'planning', '## Missing', temp), /Missing heading/);
 });

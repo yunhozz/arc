@@ -19,7 +19,7 @@ declare module '*/vendor/fastmcp/fastmcp.mjs' {
     getApp(): {
       get(route: string, handler: (context: {req: {raw: Request}}) => Response | Promise<Response>): unknown;
     };
-    start(options: {
+    start(options: {transportType: 'stdio'} | {
       transportType: 'httpStream';
       httpStream: {port: number; host: string; endpoint: `/${string}`; stateless: boolean; sseEndpoint?: null; enableJsonResponse?: boolean};
     }): Promise<void>;

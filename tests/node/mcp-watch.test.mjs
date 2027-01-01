@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {makeHomes} from './fixtures/watch/homes.mjs';
 import {followWatch, parseWatchArgs} from '../../lib/watch/index.mjs';
 import {resolveScope} from '../../lib/watch/scope.mjs';
+import {createPairRecord} from '../../lib/runtime/pair-store.mjs';
+import {pairRecord} from './pair-fixtures.mjs';
 
 const snapshotModule = await import('../../lib/watch/snapshot.mjs').catch(() => ({}));
 const apiModule = await import('../../lib/management/mcp-api.mjs').catch(() => ({}));
@@ -45,6 +48,8 @@ const threeMessages = [message('first', TIME), message('second', TIME + 1000), m
 
 test('events equal arc watch --json events for the same fixture', async t => {
   const s = setup(t, threeMessages);
+  await createPairRecord(s.h.userHome,pairRecord({createdAt:iso(TIME),updatedAt:iso(TIME),cwd:s.cwd,
+    target:{realpath:s.cwd,gitCommonDir:path.join(s.cwd,'.git'),head:'a'.repeat(40)}}));
   const result = await s.snapshot();
   assert.equal(result.schema, 1);
   assert.deepEqual(result.platforms, ['codex']);
@@ -69,6 +74,7 @@ test('events equal arc watch --json events for the same fixture', async t => {
   const [, ...lines] = output.text.trim().split('\n');
   assert.ok(result.events.length >= 3);
   assert.deepEqual(result.events, lines.map(line => JSON.parse(line)));
+  assert.deepEqual(result.events.filter(event => event.kind === 'pair').map(event => event.pairEvent),['opened']);
 });
 
 test('arc_watch_events tool response events equal arc watch --json events', async t => {
@@ -204,4 +210,25 @@ test('invalid tail, since, key or platform returns invalid_request', async t => 
     input: {platforms: ['codex'], tail: 0, since: '2026-11-11T12:00:00.000Z', verbose: false}});
   assert.equal(valid.exitCode, 0);
   assert.equal(valid.result.schema, 1);
+});
+
+test('file changes keep the same JSON fields without line counts', async t => {
+  const s = setup(t, [{timestamp: iso(TIME), type: 'event_msg', payload: {type: 'item_completed', item: {
+    type: 'FileChange', changes: {'/a': {type: 'update', unified_diff: '@@ -1 +1 @@\n-a\n+b\n'}},
+  }}}]);
+  const event = (await s.snapshot()).events.find(({kind}) => kind === 'file_change');
+  assert.deepEqual(Object.keys(event).sort(),
+    ['cwd', 'kind', 'label', 'observedAt', 'origin', 'paths', 'platform', 'sessionId', 'source', 'ts', 'v']);
+});
+
+test('the snapshot lists worktree files without reading their contents', async t => {
+  const s = setup(t, [message('hello', TIME)]), cwd = fs.realpathSync(s.cwd), open = fsp.open;
+  fs.writeFileSync(path.join(cwd, 'a'), '1\n');
+  let listed = 0;
+  const read = [];
+  t.mock.method(fsp, 'open', function (file, ...args) { read.push(String(file)); return open.call(this, file, ...args); });
+  await s.snapshot({git: async (dir, args) => args[0] === 'ls-files' ? (listed++, 'a\0')
+    : args.includes('--show-toplevel') ? cwd : null});
+  assert.ok(listed > 0);
+  assert.deepEqual(read.filter(file => path.dirname(file) === cwd), []);
 });

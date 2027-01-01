@@ -219,6 +219,10 @@ const requiredRuntimePaths = [
  'lib/runtime/cooperative-schema.mjs','lib/runtime/cooperative.mjs','lib/runtime/evaluate.mjs',
  'lib/runtime/external.mjs','lib/runtime/gate.mjs','lib/runtime/git-evidence.mjs',
  'lib/runtime/git-query.mjs','lib/runtime/identity.mjs','lib/runtime/local-cli.mjs','lib/runtime/operations.mjs',
+ 'lib/runtime/pair-reference.mjs',
+ 'lib/runtime/pair-relay.mjs',
+ 'lib/runtime/pair-service.mjs',
+ 'lib/runtime/pair-store.mjs',
  'lib/runtime/role-bridge-args.mjs','lib/runtime/role-bridge.mjs','lib/runtime/role-dispatch-policy.mjs','lib/runtime/role-dispatch-store.mjs','lib/runtime/role-observe.mjs','lib/runtime/role-routing-config.mjs','lib/runtime/role-routing.mjs','lib/runtime/role-supervisor.mjs',
  'lib/runtime/sandbox-command-server.mjs','lib/runtime/schema.mjs','lib/runtime/scope.mjs','lib/runtime/store.mjs','lib/runtime/verification.mjs','lib/runtime/windows-sandbox.mjs'
 ];

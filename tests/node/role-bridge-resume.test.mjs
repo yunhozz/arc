@@ -16,10 +16,12 @@ import {readLease, writeLease, cancelRequested, listLeases, dispatchDirectory, p
 import {prepareRoleDispatch} from '../../lib/runtime/role-routing.mjs';
 import {runBridgeDispatch, recordRoleObservation, resumeRoleDispatch, cancelRoleDispatch} from '../../lib/runtime/role-bridge.mjs';
 import {runSupervisor, processStartTime} from '../../lib/runtime/role-supervisor.mjs';
-import {parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
+import {bridgeTools, parseCompositeProfile} from '../../lib/runtime/role-bridge-args.mjs';
 import {serializeRoleRoutingConfig} from '../../lib/runtime/role-routing-config.mjs';
 import {executeWorkflowRequest} from '../../lib/runtime/command.mjs';
 import {removeTree} from './fixtures/remove-tree.mjs';
+import {PAIR_ID, member, pairRecord} from './pair-fixtures.mjs';
+import {createPairRecord} from '../../lib/runtime/pair-store.mjs';
 
 const RESUME_PREAMBLE = 'ARC resume: temporary paths from earlier segments may be gone; create new ones under the current $TMPDIR.\n\n';
 const TERMINAL = ['completed', 'failed', 'cancelled'];
@@ -104,7 +106,7 @@ const rolloutFile = (f, thread) => ({
   content: [{type: 'session_meta', payload: {id: thread}}, {type: 'turn_context', payload: {model: 'gpt-6-luna', effort: 'low', approval_policy: 'never', sandbox_policy: {type: 'read-only'}}}].map(line => JSON.stringify(line)).join('\n') + '\n'
 });
 const codexOk = (f, n, extra = {}) => ({events: [{type: 'thread.started', thread_id: THREAD(n)}, {type: 'turn.completed'}], outputFile: 'RESULT TEXT', writes: [rolloutFile(f, THREAD(n))], ...extra});
-const claudeTools = f => parseCompositeProfile('claude', readFileSync(path.join(f.claudeHome, 'agents/arc-routing-scouter.md'))).tools;
+const claudeTools = f => bridgeTools(parseCompositeProfile('claude', readFileSync(path.join(f.claudeHome, 'agents/arc-routing-scouter.md'))).tools);
 const claudeInit = (tools, over = {}) => ({type: 'system', subtype: 'init', session_id: 'sess-1', tools, model: 'claude-haiku-5-5', permissionMode: 'default', ...over});
 const claudeResult = (text = 'claude done') => ({type: 'result', subtype: 'success', is_error: false, session_id: 'sess-1', result: text});
 const transcript = f => ({path: path.join(f.claudeHome, 'projects/proj/sess-1.jsonl'), content: JSON.stringify({type: 'assistant', output_config: {effort: 'low'}}) + '\n'});
@@ -374,6 +376,42 @@ test('resume of failed Codex dispatch runs exec resume <tid> with -m, model_reas
   assert.equal((await readLease(f.claudeHome, prepared.dispatchId)).segment, 1);
 });
 
+test('P3-T2-resumed-asker: a supervisor that reads the lease before the parent records the next segment still runs that segment', async t => {
+  const f = await setup(t);
+  await f.codex.setScenario(codexOk(f, 27));
+  const {dispatchId} = await prepare(f, 'arc_planner');
+  const supervise = () => runSupervisor({codexHome: f.claudeHome, dispatchId, cwd: f.cwd, userHome: f.userHome, env: f.env});
+  assert.equal((await run(f, dispatchId, 'first', {startSupervisor: startInProcess()})).decision, 'allow');
+  await supervise();
+  assert.equal((await readLease(f.claudeHome, dispatchId)).state, 'completed');
+
+  // resumeRoleDispatch writes the next lease only after this starter returns, so returning after the first read fixes the order.
+  let supervised, firstRead;
+  const startSupervisor = async () => {
+    const leaseFile = path.join(dispatchDirectory(f.claudeHome), `${dispatchId}.json`), readFile = fs.readFile;
+    const read = new Promise(resolve => {
+      t.mock.method(fs, 'readFile', async (file, ...args) => {
+        const bytes = await readFile(file, ...args);
+        if (file === leaseFile && firstRead === undefined) { firstRead = JSON.parse(bytes); resolve(); }
+        return bytes;
+      });
+    });
+    supervised = supervise();
+    await Promise.race([read, supervised]);
+    return startInProcess()();
+  };
+  const started = await resume(f, dispatchId, 'again', {startSupervisor});
+  await supervised;
+  assert.equal(started.decision, 'allow', JSON.stringify(started.reasons));
+  assert.deepEqual([firstRead?.segment, firstRead?.state], [0, 'completed'], 'the supervisor read the lease of the previous segment first');
+  const lease = await readLease(f.claudeHome, dispatchId), result = path.join(dirOf(f, dispatchId), 'segments/1/result.md');
+  assert.deepEqual([lease.state, lease.segment, lease.reasons], ['completed', 1, []]);
+  assert.equal(await fs.realpath(lease.resultPath), await fs.realpath(result));
+  assert.equal(await fs.readFile(result, 'utf8'), 'RESULT TEXT');
+  const calls = await records(f.codex);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].stdin, RESUME_PREAMBLE + 'again');
+});
 test('resume is denied for reserved, running, unknown and cancelled; held revision_changed after a new revision is active; held execution_identity_unverified without sessionId', withDiagnostics(async (t, subject) => {
   const f = await setup(t);
   subject.f = f;
@@ -1389,6 +1427,32 @@ test('resume holds without touching the lease or folders', async t => {
   assert.equal(starts(), 1);
   assert.equal((await readLease(f.claudeHome, dispatchId)).segment, 1);
   assert.ok((await fs.readdir(path.join(directory, 'segments', '1'))).includes('brief.md'));
+});
+
+test('a pair member passes the same Windows sandbox checks', async t => {
+  const {f, dispatchId, launch, starts} = await windowsResumeFixture(t);
+  await createPairRecord(f.userHome, pairRecord({members: [member('arc_implementer', {dispatchId}), member('arc_tester', {dispatchId: null})]}));
+  const failing = windowsCheck(windowsCheckFailure);
+  assert.deepEqual(codes(await launch(failing.windowsSandbox)), ['pair_owns_dispatch']);
+  assert.equal(failing.calls.length, 0);
+  assert.deepEqual(codes(await launch(failing.windowsSandbox, {pairId: PAIR_ID})), ['windows_sandbox_check_failed']);
+  assert.equal(failing.calls.length, 1);
+  assert.equal(starts(), 0);
+
+  const prepareWith = windowsSandbox => prepareRoleDispatch({context: f.context(), assignment: {role: 'arc_planner', requestId: nextId(), taskId: nextId()},
+    expectedRevision: f.revision, policy: windowsPolicy, hostOs: 'win32', windowsSandbox, pairId: PAIR_ID});
+  assert.deepEqual(codes(await prepareWith(failing.windowsSandbox)), ['windows_sandbox_check_failed']);
+  assert.equal(failing.calls.length, 2);
+  const passed = windowsCheck(), prepared = await prepareWith(passed.windowsSandbox);
+  assert.equal(prepared.decision, 'allow', JSON.stringify(prepared.reasons));
+  const old = {...passed.windowsSandbox, osRelease: '10.0.19045'};
+  assert.deepEqual(codes(await runBridgeDispatch({context: f.context(), dispatchId: prepared.dispatchId, brief: 'x', pairId: PAIR_ID, policy: windowsPolicy, hostOs: 'win32', windowsSandbox: old,
+    startSupervisor: async () => assert.fail('Unexpected start')})), ['windows_sandbox_unsupported']);
+
+  const resumed = await launch(passed.windowsSandbox, {pairId: PAIR_ID});
+  assert.equal(resumed.decision, 'allow', JSON.stringify(resumed.reasons));
+  assert.equal(passed.calls.length, 2);
+  assert.equal(starts(), 1);
 });
 
 test('resume skips the Windows check when a static hold or another reason applies', async t => {

@@ -169,6 +169,39 @@ test('legacy qa finding recheck satisfies acceptance',()=>{
  assert.equal(accept(f).decision,'allow');
  assert.equal(f.state.findings[0].recheckActor.role,'qa');
 });
+// The required check passed at fingerprint a; its earlier failure and the finding belong to fingerprint b.
+function recheckedFindingFixture(){
+ const f=fixture(),{state,request}=f;
+ state.checks.unshift({...structuredClone(state.checks[0]),id:'failed',status:'failed',verdict:'unmet',changeFingerprint:hash('b'),resultRef:'tester:failed'});
+ state.findings.push({id:'F1',checkId:'failed',scope:'task',taskId:'T1',status:'closed',resolutionRef:'fix',resolutionActor:{id:'implementer',role:'implementer'},recheckRef:'recheck',recheckActor:{id:'qa1',role:'tester'},changeFingerprint:hash('b')});
+ request.arguments.findingIds=['F1'];
+ return f;
+}
+for(const [name,mutate] of [
+ ['at an older fingerprint',()=>{}],
+ ['at the current fingerprint',f=>{f.state.findings[0].changeFingerprint=hash('a');}]
+])test(`a finding closed ${name} allows acceptance, commit and reconcile once its check passes`,()=>{
+ const f=recheckedFindingFixture();
+ mutate(f);
+ const d=reconcile(prepared(accepted(f)));
+ assert.equal(d.decision,'allow',d.reason);
+});
+test('a finding closed at an older fingerprint holds without a current pass of its own required check',async t=>{
+ const cases={
+  'check is not required':f=>{f.state.checks[0].descriptor={...f.state.checks[0].descriptor,args:['other']};},
+  'check record is missing':f=>{f.state.findings[0].checkId='missing';},
+  'finding has no check':f=>{delete f.state.findings[0].checkId;},
+  'latest result is from the older fingerprint':f=>{f.state.checks[1].changeFingerprint=hash('b');},
+  'latest result failed':f=>{Object.assign(f.state.checks[1],{status:'failed',verdict:'unmet'});},
+  'finding is only resolved':f=>{f.state.findings[0].status='resolved';},
+  'finding has no recheck':f=>{delete f.state.findings[0].recheckRef;}
+ };
+ for(const [name,mutate] of Object.entries(cases))await t.test(name,()=>{
+  const f=recheckedFindingFixture();
+  mutate(f);
+  assertAcceptanceHold(accept(f),'Exact criteria, current required Tester checks and closed findings required');
+ });
+});
 test('acceptedFingerprintCannotCommitDifferentIndex',()=>{for(const mutate of [f=>f.gitEvidence.indexTree=oid('d'),f=>f.gitEvidence.stagedFingerprint=hash('d'),f=>f.evidence.changes.tasks.T1=hash('d'),f=>f.state.tasks[0].criteria=['changed']]){const f=accepted();mutate(f);assert.equal(prepare(f).decision,'hold');}});
 test('unrelatedStagedPathsHold',()=>{const f=fixture();f.gitEvidence.stagedPaths.push('other.mjs');assert.equal(accept(f).decision,'hold');const g=fixture();g.state.tasks.push({...g.state.tasks[0],id:'T2'});assert.equal(accept(g).decision,'hold','overlapping another task must hold');});
 test('unstagedScopedChangesHold',()=>{for(const key of ['workingPaths','untrackedPaths']){const f=fixture();f.gitEvidence[key]=['code.mjs'];assert.equal(accept(f).decision,'hold');}});
@@ -487,4 +520,199 @@ test('follow-up acceptance pairs final-test with Tester and final-review with Re
    assert.equal(accept(f).decision,role===expected?'allow':'hold');
   }
  }
+});
+
+function connectedFixture(){
+ const f=fixture(),{state,request,evidence,gitEvidence}=f,from=hash('c'),to=hash('d'),content=hash('e');
+ Object.assign(state.tasks[0],{requiredChecks:[],followUp:{findingIds:['F1']}});
+ state.findings=[{id:'F1',scope:'final',origin:'final-review',status:'closed',resolutionRef:'fix',resolutionActor:{id:'implementer',role:'implementer'},recheckRef:'review',recheckActor:{id:'reviewer',role:'reviewer'},changeFingerprint:from}];
+ state.checks=[{id:'review',scope:'final',operation:'review',descriptor:{kind:'source-review',paths:['/workspace']},status:'passed',verdict:'proven',stale:false,changeFingerprint:from,contentFingerprint:content}];
+ state.intents=[{requestId:'review',operation:'review',scope:'final',status:'succeeded',target:structuredClone(state.target)}];
+ Object.assign(request.arguments,{checkIds:[],findingIds:['F1']});
+ Object.assign(evidence.changes,{final:to,content:{tasks:{},final:content}});
+ gitEvidence.stagedChanges=[{path:'code.mjs',status:'M',oldMode:'100644',newMode:'100644'}];
+ return f;
+}
+const addedFile={path:'code.mjs',status:'A',oldMode:'000000',newMode:'100644'};
+const confirmation=(over={})=>({id:'staged',scope:'final',operation:'check',descriptor:{kind:'final-test',finalScope:'staged'},status:'passed',verdict:'proven',stale:false,changeFingerprint:hash('d'),...over});
+
+test('one staging connection serves acceptance, commit preparation and reconciliation',()=>{
+ const f=accepted(connectedFixture());
+ assert.deepEqual(f.state.acceptances[0].stagingConnection,{fromFingerprint:hash('c'),toFingerprint:hash('d'),contentFingerprint:hash('e'),fileSetChanged:false,confirmCheckId:null});
+ assert.equal(f.state.findings[0].changeFingerprint,hash('c'));
+ const d=reconcile(prepared(f));
+ assert.equal(d.decision,'allow',d.reason);
+});
+
+test('a changed file set needs a passing staged check at the staged fingerprint',()=>{
+ for(const [check,allowed] of [[null,false],[confirmation(),true],[confirmation({status:'failed',verdict:'unmet'}),false],[confirmation({stale:true}),false],[confirmation({changeFingerprint:hash('f')}),false]]){
+  const f=connectedFixture();
+  f.gitEvidence.stagedChanges=[addedFile];
+  if(check)f.state.checks.push(check);
+  const d=accept(f);
+  assert.equal(d.decision,allowed?'allow':'hold');
+  if(allowed)assert.equal(d.proposedTransition.acceptance.stagingConnection.confirmCheckId,'staged');
+  else assert.match(d.reason,/needs a passing staged check/);
+ }
+});
+
+test('changed content, HEAD or missing evidence breaks the connection',()=>{
+ for(const [mutate,reason] of [
+  [f=>f.evidence.changes.content.final=hash('f'),/content differs from the last pass/],
+  [f=>f.state.intents[0].target.head=oid('f'),/HEAD differs from the last pass/],
+  [f=>delete f.gitEvidence.stagedChanges,/staged change kinds are unavailable/],
+  [f=>f.gitEvidence.workingPaths=['code.mjs'],/Unstaged or untracked task changes/],
+  [f=>f.state.checks[0].stale=true,/closed findings required$/],
+ ]){
+  const f=connectedFixture();mutate(f);
+  const d=accept(f);
+  assert.equal(d.decision,'hold');assert.match(d.reason,reason);
+ }
+});
+
+test('an unrecorded staged check holds the follow-up acceptance',()=>{
+ const staged=over=>({requestId:'staged',operation:'check',scope:'final',descriptor:{kind:'final-test',finalScope:'staged'},status:'prepared',target:{},...over});
+ for(const [over,decision] of [[{},'hold'],[{status:'unknown'},'hold'],[{status:'mismatch'},'hold'],[{status:'succeeded'},'allow'],[{status:'cancelled'},'allow'],[{stale:true},'hold'],[{stale:true,status:'cancelled'},'allow']]){
+  const f=connectedFixture();f.state.intents.push(staged(over));
+  const d=accept(f);
+  assert.equal(d.decision,decision,JSON.stringify(over));
+  if(decision==='hold')assert.match(d.reason,/unrecorded staged checks: staged$/);
+ }
+});
+
+test('the latest staged check at the staged fingerprint counts',()=>{
+ const failed={status:'failed',verdict:'unmet'};
+ for(const [rows,allowed] of [
+  [[failed,{}],true],
+  [[{},failed],false],
+  [[{id:'first',...failed},{}],true],
+  [[{id:'first'},failed],false],
+  [[{},{status:'unverified',verdict:'unverified',stale:true}],false],
+ ]){
+  const f=connectedFixture();
+  f.gitEvidence.stagedChanges=[addedFile];
+  f.state.checks.push(...rows.map(confirmation));
+  assert.equal(accept(f).decision,allowed?'allow':'hold',JSON.stringify(rows));
+ }
+});
+
+test('a staging connection covers every finding of the follow-up from one final pass',()=>{
+ const f=connectedFixture(),{state,request}=f;
+ state.findings.push({...structuredClone(state.findings[0]),id:'F2'});
+ state.tasks[0].followUp.findingIds=request.arguments.findingIds=['F1','F2'];
+ for(const finding of state.findings)Object.assign(finding,{origin:'final-test',recheckActor:{id:'final-tester',role:'tester'}});
+ Object.assign(state.checks[0],{operation:'check',descriptor:{kind:'final-test',finalScope:'recheck'}});
+ assert.equal(accept(f).decision,'allow');
+ for(const mutate of [finding=>finding.changeFingerprint=hash('f'),finding=>finding.status='open']){
+  const g=structuredClone(f);mutate(g.state.findings[1]);
+  assert.equal(accept(g).decision,'hold');
+ }
+});
+
+test('approved documents outside the final fingerprint need no staged check',()=>{
+ const staged=(changes)=>{
+  const f=connectedFixture(),{state,evidence,gitEvidence}=f;
+  state.tasks[0].paths.push('/workspace/plan.md');
+  state.records[0].data.documents=[{kind:'plan',path:'/workspace/plan.md',gitPath:'plan.md',commit:oid('e'),contentHash:V1,approvalRef:'approved'}];
+  gitEvidence.stagedPaths.push('plan.md');
+  gitEvidence.indexDocuments=[{gitPath:'plan.md',regular:true,stagedHash:V2P,headHash:V1,copyValid:true,progressOnly:true}];
+  gitEvidence.stagedChanges=[...evidence.git.stagedChanges,...changes];
+  return accept(f);
+ };
+ for(const change of [{status:'M',oldMode:'100644'},{status:'M',oldMode:'100755'},{status:'A',oldMode:'000000'}]){
+  const d=staged([{path:'plan.md',newMode:'100644',...change}]);
+  assert.equal(d.decision,'allow',d.reason);
+  assert.equal(d.proposedTransition.acceptance.stagingConnection.fileSetChanged,false);
+ }
+ assert.match(staged([{...addedFile,path:'note.md'}]).reason,/needs a passing staged check$/);
+});
+
+test('request arguments cannot claim a staging connection',()=>{
+ const f=connectedFixture();
+ f.evidence.changes.content.final=hash('f');
+ f.request.arguments.stagingConnection={fromFingerprint:hash('c'),toFingerprint:hash('d'),contentFingerprint:hash('f'),fileSetChanged:false,confirmCheckId:null};
+ const d=accept(f);
+ assert.equal(d.decision,'hold');assert.match(d.reason,/content differs from the last pass/);
+ const valid=connectedFixture();
+ valid.request.arguments.stagingConnection=f.request.arguments.stagingConnection;
+ assert.equal(accept(valid).decision,'hold');
+});
+
+test('a stored staging connection must be complete and match its acceptance',async()=>{
+ const {validateCooperativeState}=await import('../../lib/runtime/cooperative-schema.mjs'),{cooperativeVersions}=await import('../../lib/runtime/bootstrap.mjs');
+ const {state}=accepted(connectedFixture()),actor={id:'operator',role:'orchestrator'};
+ Object.assign(state,{workflowKind:'cooperative',contractVersion:1,schemaVersion:1,workflowId:'staging',coverage:{enforcement:'cooperative',provenance:'operator-attested',nativeVerified:false},versions:await cooperativeVersions(),intents:[]});
+ for(const key of ['actors','selections','identities','leases','scopes','approvals','documents','requests','results','audit','targetHistory'])state[key]=[];
+ state.records[0].actor=actor;
+ for(const entry of [...state.checks,...state.findings])entry.source='operator-attested';
+ assert.doesNotThrow(()=>validateCooperativeState(state));
+ const stored=change=>{const next=structuredClone(state);change(next.acceptances[0],next.acceptances[0].stagingConnection);return next;};
+ for(const change of [
+  acceptance=>delete acceptance.stagingConnection,
+  (_,connection)=>Object.assign(connection,{fileSetChanged:true,confirmCheckId:'staged'}),
+ ])assert.doesNotThrow(()=>validateCooperativeState(stored(change)));
+ for(const change of [
+  acceptance=>acceptance.stagingConnection=null,
+  acceptance=>acceptance.finalFingerprint=hash('f'),
+  acceptance=>delete acceptance.finalFingerprint,
+  (_,connection)=>delete connection.confirmCheckId,
+  (_,connection)=>connection.extra=true,
+  (_,connection)=>connection.fromFingerprint='invalid',
+  (_,connection)=>connection.fromFingerprint=connection.toFingerprint,
+  (_,connection)=>connection.toFingerprint=hash('f'),
+  (_,connection)=>connection.contentFingerprint=null,
+  (_,connection)=>connection.fileSetChanged='false',
+  (_,connection)=>connection.fileSetChanged=true,
+  (_,connection)=>connection.confirmCheckId='staged',
+ ])assert.throws(()=>validateCooperativeState(stored(change)),/acceptance staging connection/,change.toString());
+});
+
+test('commit preparation and reconciliation refuse a stored connection from another pass',()=>{
+ const f=accepted(connectedFixture());
+ f.state.acceptances[0].stagingConnection.fromFingerprint=hash('f');
+ assert.equal(prepare(f).decision,'hold');
+ const g=prepared(accepted(connectedFixture()));
+ g.state.acceptances[0].stagingConnection.fromFingerprint=hash('f');
+ assert.equal(reconcile(g).decision,'hold');
+});
+
+test('a follow-up is held while the latest staged check at the current fingerprint has not passed',()=>{
+ const failed={status:'failed',verdict:'unmet'},unverified={status:'unverified',verdict:'unverified'},stale={stale:true};
+ const connected=connectedFixture,direct=()=>{
+  const f=connectedFixture();
+  f.state.findings[0].changeFingerprint=f.evidence.changes.final;
+  return f;
+ };
+ for(const [rows,allowed] of [
+  [[],true],
+  [[{}],true],
+  [[failed],false],
+  [[unverified],false],
+  [[failed,{}],true],
+  [[{},failed],false],
+  [[{...failed,changeFingerprint:hash('f')}],true],
+  // A stale row never clears a failure, and only a stale failure blocks by itself.
+  [[{...unverified,...stale}],true],
+  [[{},{...unverified,...stale}],true],
+  [[failed,{...unverified,...stale}],false],
+  [[failed,stale],false],
+  [[{...failed,...stale}],false],
+  [[{...failed,...stale},{}],true],
+ ])for(const make of [direct,connected]){
+  const f=make();f.state.checks.push(...rows.map(confirmation));
+  const d=accept(f),label=make.name+JSON.stringify(rows);
+  assert.equal(d.decision,allowed?'allow':'hold',label);
+  if(!allowed)assert.match(d.reason,/closed findings required; latest staged check did not pass: staged$/,label);
+ }
+});
+
+test('one staged check is named once in the hold reason',()=>{
+ const changed=connectedFixture();
+ changed.gitEvidence.stagedChanges=[addedFile];
+ changed.state.checks.push(confirmation({status:'failed',verdict:'unmet'}));
+ assert.match(accept(changed).reason,/closed findings required; staging connection: the changed file set needs a passing staged check$/);
+ const unrecorded=connectedFixture();
+ unrecorded.state.checks.push(confirmation({status:'unverified',verdict:'unverified'}));
+ unrecorded.state.intents.push({requestId:'staged',operation:'check',scope:'final',descriptor:{kind:'final-test',finalScope:'staged'},status:'unknown',target:{}});
+ assert.match(accept(unrecorded).reason,/closed findings required; unrecorded staged checks: staged$/);
 });

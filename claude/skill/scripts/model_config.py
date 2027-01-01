@@ -11,12 +11,12 @@ import tomllib
 
 ROLE_FILES = {f'arc_{role}': f'arc-{role}.md' for role in ('scouter', 'architect', 'planner', 'implementer', 'tester', 'reviewer')}
 ROLE_TOOLS = {
-    'scouter': ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'],
-    'architect': ['Read', 'Grep', 'Glob'],
-    'planner': ['Read', 'Grep', 'Glob'],
-    'implementer': ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'],
-    'tester': ['Read', 'Grep', 'Glob', 'Bash'],
-    'reviewer': ['Read', 'Grep', 'Glob'],
+    'scouter': ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'architect': ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'planner': ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'implementer': ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'tester': ['Read', 'Grep', 'Glob', 'Bash', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
+    'reviewer': ['Read', 'Grep', 'Glob', 'mcp__arc-pair__pair_send', 'mcp__arc-pair__pair_wait'],
 }
 EFFORTS = {'low', 'medium', 'high', 'xhigh', 'max'}
 MODEL = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:/@+\-]*\Z')
@@ -161,7 +161,7 @@ def _profile(content: bytes) -> tuple[list[str], dict, dict]:
             skip_until = end
             current = 'hooks'
             continue
-        item = re.fullmatch(r'  - ([A-Za-z][A-Za-z0-9]*)', text)
+        item = re.fullmatch(r'  - ([A-Za-z][A-Za-z0-9_-]*)', text)
         if item and current == 'tools':
             fields['tools'].append(item[1])
             continue

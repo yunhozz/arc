@@ -42,12 +42,12 @@ After commit verify blobs/latest approved content and clear pending revisions un
 <a id="shared-checkout-coordination"></a>
 ## Shared-checkout coordination
 
-Orchestrator serializes shared Git/index/staging/commits across tasks; parallel Implementers NEVER compete in Git transactions. Preserve all other unfinished changes/ownership. Commit accepted work only after scope/content checks. Unrelated staging blocks, but unrelated unstaged work need not finish or enter this commit. Unclear separation/ownership holds affected work.
+Orchestrator serializes shared Git/index/staging/commits across tasks; parallel Implementers NEVER compete in Git transactions. Preserve all other unfinished changes/ownership. Commit accepted work only after scope/content checks. Unrelated staging blocks, but unrelated unstaged work need not finish or enter this commit. Unclear separation/ownership holds affected work. For a worktree with an open pair, follow the pair rule of the [bridge commit window](coordination-bridge-common.md#bridge-commit-window) before any commit.
 
 After each normal independent commit verify/record SHA/content/HEAD/remaining state, refresh canonical record/briefs/gates and immediately reassess readiness. Authorized HEAD changes alone invalidate neither choice nor independent dispatch. Predecessors release dependents only after checks/acceptance/verified commit; accepted no-change replaces commits, NEVER empty commits. Unexpected HEAD/ownership/Git failure stops affected work until resolution/revalidation.
 
 In a plan with deferred artifacts, a verified intermediate commit means that the task's own checks passed. The consistency check of a deferred artifact moves to the integration task. This exception applies only to artifacts listed in the plan's Deferred Artifacts table under [Parallel plan fields](planning-common.md#parallel-plan-fields). In such a plan, DO NOT request or perform push, merge or publish until the integration task is accepted and committed; explicit user authorization is still required.
 
-When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, record, stage, accept and commit tasks under the [bridge commit window](coordination-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.
+When a bridge dispatch whose workspace is that worktree is `starting`, `running` or `unknown`, record, stage, accept and commit tasks under the [bridge commit window](coordination-bridge-common.md#bridge-commit-window), whatever route the accepted task used; otherwise commit each accepted task's paths right after acceptance.
 
 Authorization follows [planning](planning.md#authorization-and-scope); completion/limits follow [verification](verification.md#completion-continuity). Add no no-plan commit duty or claim that local commits establish overall completion.

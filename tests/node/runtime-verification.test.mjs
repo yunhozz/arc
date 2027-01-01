@@ -4,6 +4,7 @@ import path from 'node:path';
 import {hostPath} from './fixtures/host-path.mjs';
 import {removeTree} from './fixtures/remove-tree.mjs';
 const api=await import('../../lib/runtime/verification.mjs').catch(()=>({}));
+const {contentFingerprint}=api;
 const hash='sha256:'+'a'.repeat(64), other='sha256:'+'b'.repeat(64);
 function fixture(scope='task',operation='check'){
  const state={mode:'plan',revision:1,targetVersion:1,scopeVersion:0,target:{realpath:hostPath('/workspace')},versions:{runtimeHash:hash},records:[],tasks:[{id:'T1',paths:[hostPath('/workspace/a')],criteria:['works'],requiredChecks:[{executable:hostPath('/bin/check'),args:[],cwd:hostPath('/workspace'),env:{},outputs:[]}],dependencies:[],approvalRef:'approved',approvalVersion:1,documentVersion:1,scopeVersion:0,targetVersion:1,status:'pending'}],assignments:[{taskId:'T1',agentId:'implementer1',status:'active',source:'operator-attested'}],checks:[],findings:[],intents:[],acceptances:[]};
@@ -825,11 +826,13 @@ test('core.fileMode=false puts the executable index mode in task rows only',asyn
  git('update-index','--chmod=+x','src/code.mjs');
  const executable=await read();
  assert.notEqual(executable.tasks.T1,plain.tasks.T1);
+ assert.notEqual(executable.content.tasks.T1,plain.content.tasks.T1);
  assert.deepEqual(executable.taskSnapshots.T1.rows.map(row=>[row.path,row.indexMode]),[[at('code.mjs'),'100755'],[at('keep.mjs'),undefined]]);
  assert.equal(JSON.stringify(executable.transitionSnapshot).includes('indexMode'),false);
  git('config','core.fileMode','true');
  const observed=await read();
  assert.equal(executable.final,observed.final);
+ assert.equal(plain.content.tasks.T1,observed.content.tasks.T1);
  assert.deepEqual(executable.transitionSnapshot,observed.transitionSnapshot);
  git('config','core.fileMode','false');
  git('update-index','--chmod=-x','src/code.mjs');
@@ -1037,4 +1040,193 @@ test('failed final Tester recheck can be corrected with both findings in the sam
  const passed=result(f,second);
  assert.equal(passed.decision,'allow',passed.reason);
  assert.deepEqual(passed.proposedTransition.findings.map(x=>[x.status,x.recheckActor.role]),[['closed','tester'],['closed','tester']]);
+});
+
+test('content fingerprint follows path, bytes and execute permission only',()=>{
+ const root=path.resolve('/repo'),row=(name,over={})=>({path:path.join(root,name),hash:'sha256:'+'1'.repeat(64),executable:false,...over});
+ const base=contentFingerprint([row('a'),row('b')],root);
+ assert.equal(contentFingerprint([row('b'),row('a'),{path:path.join(root,'gone'),deleted:true}],root),base);
+ assert.equal(contentFingerprint([{...row('a'),mode:0o600,indexMode:'100644'},row('b')],root),base);
+ for(const changed of [[row('a')],[row('a'),row('c')],[row('a'),row('b',{executable:true})],[row('a'),row('b',{hash:'sha256:'+'2'.repeat(64)})]])
+  assert.notEqual(contentFingerprint(changed,root),base);
+});
+
+test('final content excludes approved documents and stays equal through staging',async t=>{
+ const f=await documentSnapshotFixture(t,{'code.mjs':'code','plan.md':'plan','spec.md':'spec'});
+ f.state.tasks[0].paths=[path.join(f.root,'code.mjs')];
+ const before=await f.read();
+ assert.match(before.content.final,/^sha256:[a-f0-9]{64}$/);
+ await f.edit('plan.md',true);
+ assert.equal((await f.read()).content.final,before.content.final);
+ await f.edit('code.mjs');
+ const unstaged=await f.read();
+ assert.notEqual(unstaged.content.final,before.content.final);
+ await f.edit('code.mjs',true);
+ const staged=await f.read();
+ assert.equal(staged.content.final,unstaged.content.final);
+ assert.notEqual(staged.final,unstaged.final);
+});
+
+test('path content covers only the given paths',async t=>{
+ const f=await documentSnapshotFixture(t,{'src/a.mjs':'a','other.mjs':'o','plan.md':'plan','spec.md':'spec'});
+ const read=()=>api.readContentFingerprint({root:f.root,paths:['src/']});
+ const before=await read();
+ await f.edit('other.mjs');
+ assert.equal(await read(),before);
+ await f.edit('src/a.mjs');
+ assert.notEqual(await read(),before);
+});
+
+test('path content of the whole worktree sees every file',async t=>{
+ const f=await documentSnapshotFixture(t,{'src/a.mjs':'a','other.mjs':'o','plan.md':'plan','spec.md':'spec'});
+ const read=()=>api.readContentFingerprint({root:f.root,paths:['.']});
+ for(const name of ['src/a.mjs','other.mjs','untracked.mjs']){const before=await read();await f.edit(name);assert.notEqual(await read(),before,name);}
+});
+
+function stagedFixture(origin='final-review'){
+ const f=followUpFixture('final','check');
+ f.state.tasks.push(f.task);
+ f.state.assignments.push({taskId:'FU1',agentId:'implementer2',status:'active',source:'operator-attested'});
+ Object.assign(f.state.findings[0],{origin,status:'closed',resolutionRef:'fix',resolutionActor:{id:'implementer2',role:'implementer'},recheckRef:'pass',changeFingerprint:other});
+ if(origin==='final-review')f.state.intents.push({requestId:'review1',operation:'review',scope:'final',status:'succeeded'});
+ f.request.arguments.descriptor={kind:'final-test',finalScope:'staged'};
+ f.evidence.changes.content={tasks:{},final:other};
+ return f;
+}
+
+test('a staged check prepares for a pending follow-up even after the final review began',()=>{
+ for(const origin of ['final-test','final-review']){
+  const f=stagedFixture(origin),out=result(f,prepared(f));
+  assert.equal(out.decision,'allow',out.reason);
+  assert.equal(out.proposedTransition.check.contentFingerprint,other);
+  assert.deepEqual(out.proposedTransition.findings,[]);
+ }
+});
+
+test('a staged check needs one pending follow-up with every finding closed',()=>{
+ for(const [name,mutate] of [
+  ['open finding',f=>f.state.findings[0].status='resolved'],
+  ['finding IDs',f=>f.request.arguments.findingIds=['F1']],
+  ['no pending follow-up',f=>f.state.tasks.at(-1).status='committed'],
+  ['two pending follow-ups',f=>f.state.tasks.push({...structuredClone(f.task),id:'FU2',followUp:{findingIds:['F2']}})],
+ ]){
+  const f=stagedFixture();mutate(f);
+  assert.deepEqual(gate(f).ruleIds,['cooperative.verification-final-staged'],name);
+ }
+ const f=stagedFixture();f.state.tasks[0].status='pending';
+ assert.deepEqual(gate(f).ruleIds,['cooperative.verification-final']);
+});
+
+test('a failed staged check reopens the findings for the role that found them',()=>{
+ for(const origin of ['final-test','final-review']){
+  const f=stagedFixture(origin),out=result(f,prepared(f),'failed','unmet');
+  assert.deepEqual(out.proposedTransition.findings.map(finding=>[finding.id,finding.origin,finding.status]),
+   [['verify:failure',origin,'open'],['F1',origin,'open']]);
+ }
+});
+
+for(const [name,change] of Object.entries({
+ 'new file':(fs,at)=>fs.writeFile(at('new.mjs'),'new\n'),
+ 'deletion':(fs,at)=>fs.rm(at('code.mjs')),
+ 'mode':(fs,at)=>fs.chmod(at('code.mjs'),0o755),
+ 'spaces and non-ASCII names':(fs,at)=>fs.writeFile(at('새 파일 1.mjs'),'new\n'),
+}))test(`final and path content are equal before and after staging (${name})`,{skip:name==='mode'&&process.platform==='win32'},async t=>{
+ const {fs,git,at,read,state}=await stageFixture(t,{'src/code.mjs':'code\n','src/keep.mjs':'keep\n'});
+ const both=async()=>[(await read()).content.final,await api.readContentFingerprint({root:state.target.realpath,paths:['src']})];
+ const original=await both();
+ await change(fs,at);
+ const unstaged=await both();
+ assert.notEqual(unstaged[0],original[0]);
+ assert.notEqual(unstaged[1],original[1]);
+ git('add','-A','--','src');
+ assert.deepEqual(await both(),unstaged);
+});
+
+test('path content ignores name prefixes and other files, and rejects links and unsafe paths',{skip:process.platform==='win32'},async t=>{
+ const {fs,at,state}=await stageFixture(t,{'src/a':'a','src/ab':'ab'});
+ const read=(paths=['src/a'])=>api.readContentFingerprint({root:state.target.realpath,paths});
+ const before=await read();
+ await fs.writeFile(at('ab'),'changed');
+ await fs.symlink('a',at('link'));
+ assert.equal(await read(),before);
+ await assert.rejects(read(['src']),/symlink/);
+ for(const paths of [[],undefined,[''],['/src'],['../src'],['src/../ab'],['./'],['.','src'],['src/.']])await assert.rejects(api.readContentFingerprint({root:state.target.realpath,paths}),/Invalid content paths/);
+});
+
+test('final checks and the findings they close carry the final content',()=>{
+ const f=followUpFixture('final','check');
+ f.state.tasks.push(f.task);
+ Object.assign(f.state.findings[0],{origin:'final-test',status:'resolved',resolutionRef:'fix',resolutionActor:{id:'implementer2',role:'implementer'},changeFingerprint:hash});
+ f.request.arguments.descriptor={kind:'final-test',finalScope:'recheck'};
+ f.request.arguments.findingIds=['F1'];
+ f.evidence.changes.content={tasks:{},final:other};
+ const {check,findings}=result(f,prepared(f)).proposedTransition;
+ assert.equal(check.contentFingerprint,other);
+ assert.deepEqual(findings.map(finding=>[finding.id,finding.status,finding.contentFingerprint]),[['F1','closed',other]]);
+});
+
+// Apply a recorded outcome as the workflow command does: the intent status, then findings by ID.
+function applyOutcome(f,intent,{result,findings}){
+ intent.status=result.status;
+ for(const finding of findings){
+  const index=f.state.findings.findIndex(x=>x.id===finding.id);
+  if(index<0)f.state.findings.push(finding);else f.state.findings[index]=finding;
+ }
+}
+function recordFailure(f,intent,{status='failed',changeFingerprint=hash}={}){
+ const {actor}=f.request.arguments,{descriptor,scope}=intent;
+ const out=gate({...f,request:{...f.request,operation:'verification-result',intentId:intent.requestId,result:{status,messageRef:'result:'+status,data:{actor,descriptor,scope,changeFingerprint,verdict:'unmet'}}}});
+ applyOutcome(f,intent,out.proposedTransition);
+ return out.proposedTransition.findings;
+}
+function resolveFindings(f,ids,id){
+ for(const findingId of ids){
+  const out=gate({...f,request:{...f.registration,evidence:{kind:'finding',messageRef:'fix:'+findingId,data:{action:'resolve',id:findingId,actor:{id,role:'implementer'},changeFingerprint:hash}}}});
+  assert.equal(out.decision,'allow',out.reason);
+  f.state.findings[f.state.findings.findIndex(x=>x.id===findingId)]=out.proposedTransition.finding;
+ }
+}
+function recheckFindings(f,origin,findingIds){
+ const review=origin==='final-review';
+ const again={...f,request:{...f.request,requestId:'recheck',operation:review?'review':'check',arguments:{scope:'final',changeFingerprint:hash,findingIds,
+  actor:review?{id:'reviewer1',role:'reviewer'}:{id:'qa1',role:'tester'},
+  descriptor:review?{kind:'source-review',paths:[hostPath('/workspace/b')]}:{kind:'final-test',finalScope:'recheck'}}}};
+ const intent=prepared(again),out=result(again,intent);
+ assert.equal(out.decision,'allow',out.reason);
+ applyOutcome(f,intent,out.proposedTransition);
+ assert.deepEqual(f.state.findings.map(finding=>finding.status),f.state.findings.map(()=>'closed'));
+}
+const findingRows=findings=>findings.map(({id,origin,status})=>[id,origin,status]);
+
+for(const origin of ['final-test','final-review'])for(const [name,first,recorded] of [
+ ['a wrong fingerprint',{changeFingerprint:other},'mismatch'],
+ ['an unknown status',{status:'unknown'},'unknown'],
+])for(const resolvedBetween of [false,true])test(`a staged failure recorded again after ${name} can still be closed (${origin}${resolvedBetween?', resolved in between':''})`,()=>{
+ const f=stagedFixture(origin),intent=prepared(f),ids=['F1','verify:failure'];
+ recordFailure(f,intent,first);
+ assert.equal(intent.status,recorded);
+ if(resolvedBetween)resolveFindings(f,ids,'implementer2');
+ const before=structuredClone(f.state.findings);
+ recordFailure(f,intent);
+ assert.equal(intent.status,'failed');
+ assert.deepEqual(findingRows(f.state.findings),ids.map(id=>[id,origin,resolvedBetween?'resolved':'open']));
+ if(resolvedBetween)assert.deepEqual(f.state.findings,before);
+ else resolveFindings(f,ids,'implementer2');
+ recheckFindings(f,origin,ids);
+ assert.equal(gate({...f,request:{...f.request,requestId:'staged-again'}}).decision,'allow');
+});
+
+for(const [origin,reviewBegun] of [['final-test',false],['final-review',true]])test(`a failed staged check without a pending follow-up opens only its own finding for ${origin}`,()=>{
+ const f=stagedFixture(origin),intent=prepared(f),id='verify:failure';
+ assert.equal(f.state.intents.some(x=>x.operation==='review'),reviewBegun);
+ f.state.tasks.at(-1).status='committed';
+ assert.deepEqual(findingRows(recordFailure(f,intent)),[[id,origin,'open']]);
+ assert.equal(f.state.findings[0].status,'closed');
+ const task={...structuredClone(f.task),id:'FU2',status:'pending',followUp:{findingIds:[id]}};
+ const registered=gate({...f,request:{...f.registration,evidence:{kind:'acceptance-evidence',messageRef:'task:FU2',data:{kind:'task',task}}}});
+ assert.equal(registered.decision,'allow',registered.reason);
+ f.state.tasks.push(registered.proposedTransition.task);
+ f.state.assignments.push({taskId:'FU2',agentId:'implementer3',status:'active',source:'operator-attested'});
+ resolveFindings(f,[id],'implementer3');
+ recheckFindings(f,origin,[id]);
 });

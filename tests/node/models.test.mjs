@@ -244,3 +244,27 @@ test('Claude catalog lists the 5-6 models first in their families', async () => 
   assert.equal(models[models.indexOf(model) + 1], `claude-${family}-5-5`);
  }
 });
+
+test('Claude profiles accept the current and the older tool lists of the pair roles only', () => {
+ const send = 'mcp__arc-pair__pair_send', wait = 'mcp__arc-pair__pair_wait';
+ const base = {
+  arc_scouter: ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'], arc_architect: ['Read', 'Grep', 'Glob'], arc_planner: ['Read', 'Grep', 'Glob'],
+  arc_implementer: ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit'], arc_tester: ['Read', 'Grep', 'Glob', 'Bash'], arc_reviewer: ['Read', 'Grep', 'Glob'],
+ };
+ const settings = api.resolveModelSettings(api.loadModelConfig(fs.readFileSync(new URL('../../claude/skill/models.toml', import.meta.url), 'utf8'), 'claude'));
+ const fileOf = role => `${role.replace('_', '-')}.md`;
+ const sources = new Map(roles.map(role => [fileOf(role), fs.readFileSync(new URL(`../../claude/agents/${fileOf(role)}`, import.meta.url), 'utf8')]));
+ const render = (role, tools) => {
+  const input = new Map([...sources].map(([name, text]) => [name, Buffer.from(name === fileOf(role)
+   ? text.replace(/^tools:\n(?:  - .+\n)+/m, `tools:\n${tools.map(tool => `  - ${tool}\n`).join('')}`) : text)]));
+  return api.renderProfiles(input, settings).get(fileOf(role)).toString();
+ };
+ const toolsOf = text => [...text.split('---')[1].matchAll(/^  - (.+)$/gm)].map(match => match[1]);
+ for (const role of roles) {
+  const list = base[role], accepted = [[...list, send, wait], list];
+  for (const tools of accepted) assert.deepEqual(toolsOf(render(role, tools)), tools, role);
+  const refused = [[...list, send], [...list, wait], [...list, wait, send], [send, wait, ...list], [...list, send, wait, wait],
+   [...list, send, wait, 'mcp__other__x'], [...list, 'mcp__other__x'], list.slice(1), [...list.slice(1), send, wait], [...list].reverse()];
+  for (const tools of refused) assert.throws(() => render(role, tools), {code: 'ARC_MODEL_VALIDATION', message: 'Invalid Claude profile identity or role tools'}, `${role}: ${tools}`);
+ }
+});

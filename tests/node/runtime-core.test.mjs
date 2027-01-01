@@ -16,6 +16,8 @@ import {buildRuntimeCorePlan,publishRuntimeCore,readRuntimeCore,removeRuntimeCor
 import {copyPackageSource} from './fixtures/installed-layout.mjs';
 import {refreshManifest} from './fixtures/static-references.mjs';
 import {prepareOperation,executeOperation} from '../../lib/management/operations.mjs';
+import {createPairRecord} from '../../lib/runtime/pair-store.mjs';
+import {pairRecord} from './pair-fixtures.mjs';
 
 const native=loadNative({artifactDirectory:'build/native'}),safeFs={openRoot:p=>openRoot(p,{native})};
 const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
@@ -328,4 +330,29 @@ for(const withGeminiStandalone of [false,true])test(`composite mode: a new parti
  assert.deepEqual(fs.readdirSync(path.join(homeOf(ctx.userHome,'gemini'),'skills/arc/runtime')),['cli.mjs']);
  const ready=readRuntimeCore(ctx.userHome);assert.equal(ready.state,'ready');
  assert.equal(ready.manifest.packageVersion,JSON.parse(fs.readFileSync(path.join(ctx.packageRoot,'package.json'),'utf8')).version);
+});
+
+test('an open pair blocks core replacement',async()=>{
+ const userHome=newHome();await install(older,userHome,'codex');
+ const payload=verifyPayload({packageRoot:newer,safeFs}),plan=buildRuntimeCorePlan({payload,userHome,safeFs});
+ await createPairRecord(userHome,pairRecord());
+ await assert.rejects(publishRuntimeCore(plan,{safeFs}),error=>{
+  assert.equal(error.code,'ARC_RUNTIME_CORE_BUSY');
+  assert.deepEqual(error.openPairs,['pair-0123456789ab']);
+  return true;
+ });
+ assert.equal(readRuntimeCore(userHome).manifest.packageVersion,'0.0.1');
+});
+
+test('full removal deletes ended pairs and keeps open ones',async()=>{
+ for(const hasCore of [true,false])for(const live of [true,false]){
+  const userHome=newHome();
+  if(hasCore)assert.equal((await install(current,userHome,'codex')).result.code,0);
+  await createPairRecord(userHome,pairRecord(live?{}:{state:'passed',endReason:'verified'}));
+  const pairs=path.join(userHome,'.arc','pairs');
+  const result=removeRuntimeCoreIfUnused({userHome,safeFs,installedHomes:[]});
+  assert.equal(fs.existsSync(runtimeCoreRoot(userHome)),false);
+  assert.equal(fs.existsSync(pairs),live);
+  assert.equal((result.residualPaths??[]).includes(pairs),live);
+ }
 });

@@ -95,7 +95,13 @@ export const DEFAULT_POLICY = Object.freeze({
 const cliEnvironments = byDisplayOrder().flatMap(({executionEnvironments}) => executionEnvironments)
   .filter(environment => environment.endsWith('-cli')).join(' or ');
 
+export const PAIR_WAIT_GRACE_MS=300000;
+export const PAIR_NATIVE_ABSENT_MS=300000;
+export const PAIR_CONTROL_ACK_MS=10000;
+export const PAIR_EXTEND_MAX_MINUTES=60;
+
 export const RELEASE_CONDITIONS: Readonly<Record<string,string>> = Object.freeze({
+  pair_owns_dispatch: 'This dispatch belongs to an open pair; let the pair relay run it, or cancel the pair or the dispatch.',
   follow_up_task_tester: 'This task corrects final findings and takes no mode: task Tester. Recheck final-test findings with a fresh mode: final Tester with finalScope recheck, and final-review findings with the final Reviewer.',
   activation_unverified: 'Verify the active configuration, all prepared markers, installed bytes, host limits and the shared lock, and inspect the lease records in <anchor home>/arc-role-dispatch for unreadable or corrupted files.',
   resume_unverified: 'Update ARC after verifying platform session resume against the recorded session UUID.',

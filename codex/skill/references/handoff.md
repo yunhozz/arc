@@ -6,6 +6,8 @@ Orchestrator reads this before every first-start or restart preparation; Impleme
 <a id="instruction-sources-bounded-read-recovery-visual-evidence-and-resumption"></a>
 ## Instruction sources, bounded read recovery, visual evidence and resumption
 
+Read when: an Implementer start or restart, or the first direct edit, is next.
+
 Shared text for this section: [handoff-common.md#instruction-sources-bounded-read-recovery-visual-evidence-and-resumption](handoff-common.md#instruction-sources-bounded-read-recovery-visual-evidence-and-resumption). It applies here exactly as if written in place.
 
 <a id="workspace-handoff"></a>
@@ -58,12 +60,16 @@ Shared text for this section: [handoff-common.md#implementer-tdd-and-constraints
 <a id="orchestrator-direct-path-for-small-tasks"></a>
 ## Orchestrator direct path for small tasks
 
-Shared text for this section: [handoff-common.md#orchestrator-direct-path-for-small-tasks](handoff-common.md#orchestrator-direct-path-for-small-tasks). It applies here exactly as if written in place.
+Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip to the next heading.
+
+Shared text for this section: [handoff-direct-common.md#orchestrator-direct-path-for-small-tasks](handoff-direct-common.md#orchestrator-direct-path-for-small-tasks). It applies here exactly as if written in place.
 
 
 ### Fast gate
 
-Shared text for this section: [handoff-common.md#handoff-fast-gate](handoff-common.md#handoff-fast-gate). It applies here exactly as if written in place.
+Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip to the next heading.
+
+Shared text for this section: [handoff-direct-common.md#handoff-fast-gate](handoff-direct-common.md#handoff-fast-gate). It applies here exactly as if written in place.
 
 ### Instruction fingerprint
 
@@ -71,21 +77,18 @@ Shared text for this section: [handoff-common.md#handoff-instruction-fingerprint
 
 ### Task envelope
 
-Shared text for this section: [handoff-common.md#handoff-task-envelope](handoff-common.md#handoff-task-envelope). It applies here exactly as if written in place.
+Read when: a direct edit, the Small level or a plan omission is being judged. Otherwise skip to the next heading.
+
+Shared text for this section: [handoff-direct-common.md#handoff-task-envelope](handoff-direct-common.md#handoff-task-envelope). It applies here exactly as if written in place.
 
 ### Evidence refresh
 
 Shared text for this section: [handoff-common.md#handoff-evidence-refresh](handoff-common.md#handoff-evidence-refresh). It applies here exactly as if written in place.
 
-<a id="cooperative-cli-verification-handoff"></a>
-## Cooperative CLI verification handoff
-
-Shared text for this section: [handoff-common.md#cooperative-cli-verification-handoff](handoff-common.md#cooperative-cli-verification-handoff). It applies here exactly as if written in place.
-
 [ARC role policy: contract begin]
 Generated from lib/policy/role-policy.json; do not edit this managed section manually.
 - [git.specialists-deny] Specialists MUST NOT change Git state during implementation or recovery: no stage, commit, push, merge, rebase, reset, branch creation/switching or worktree creation/removal. Explicit Orchestrator assignment cannot authorize these actions; return them to Orchestrator. Read-only Git inspection remains allowed within the assigned scope.
-- [mcp.specialists-deny] Specialists MUST NOT call ARC MCP tools (`arc_*` on server `arc`); return runtime needs to Orchestrator.
+- [mcp.specialists-deny] Specialists MUST NOT call ARC MCP tools (`arc_*` on server `arc`); return runtime needs to Orchestrator. Exception: a role whose brief assigns a pair token MAY call `pair_send` and `pair_wait` on server `arc-pair` for that pair only.
 - [role.implementer-implementation] Edit only assigned, approved files and run focused checks under the existing TDD contract. Report changed files, RED/GREEN or approved exception evidence, results, limits and follow-up. DO NOT plan, perform Tester or Reviewer verification of your own work, accept the task or declare overall completion. Git mutations remain forbidden after successful implementation. Implementer and fresh Tester handoffs include the exact approved visual source, version, approval and access state; criterion IDs, required properties and comparison method; and actual-output identity, revision and comparison basis. Record pass, mismatch or unverified with accessible evidence and limits. Implementer self-report does not replace fresh Tester and its actual comparison. A missing output-to-revision link is unverified; record a visible difference separately as mismatch without inferring current branch UI state. Missing source/output, inaccessible evidence or unapproved interpretation holds the affected visual claim for Orchestrator. DO NOT silently substitute or redesign.
 - [review.significant-no-plan] Significant/high-risk work without a plan follows Implementer → Tester and required Tester rechecks → Reviewer of the final full change → Orchestrator acceptance. DO NOT omit Reviewer because no plan exists. This adds no plan obligation.
 - [review.significant-plan] Significant/high-risk plan work follows Implementer → required fresh Tester → Orchestrator acceptance and focused commit for each task. After all tasks are accepted and required Tester is complete, Reviewer reviews the final full change once. Reviewer is not a per-task or per-commit gate. Preserve required checks and necessary finding rechecks.
@@ -93,10 +96,27 @@ Generated from lib/policy/role-policy.json; do not edit this managed section man
 - [platform.codex] Role restrictions are prompt-level contracts, not a filesystem sandbox. ARC supplies no native observer hook or role-specific Git guard. Existing shell capabilities are retained because static read access after shell reduction has not been verified; Implementer and Tester need shell for approved checks.
 [ARC role policy: contract end]
 
+<a id="cooperative-cli-verification-handoff"></a>
+## Cooperative CLI verification handoff
+
+Read when: plan work uses cooperative records. Otherwise skip to the next heading.
+
+Shared text for this section: [handoff-records-common.md#cooperative-cli-verification-handoff](handoff-records-common.md#cooperative-cli-verification-handoff). It applies here exactly as if written in place.
+
 <a id="initial-implementer-assignment-through-the-cooperative-cli"></a>
 ## Initial Implementer assignment through the cooperative CLI
 
-Shared text for this section: [handoff-common.md#initial-implementer-assignment-through-the-cooperative-cli](handoff-common.md#initial-implementer-assignment-through-the-cooperative-cli). It applies here exactly as if written in place.
+Read when: plan work uses cooperative records. Otherwise skip to the next heading.
+
+Shared text for this section: [handoff-records-common.md#initial-implementer-assignment-through-the-cooperative-cli](handoff-records-common.md#initial-implementer-assignment-through-the-cooperative-cli). It applies here exactly as if written in place.
+
+### Plan revisions and version transitions
+
+Read when: an approved plan is revised, an assignment is ended or discarded, or a version transition is needed. Otherwise skip to the next heading.
+
+Shared text for this section: [handoff-revision-common.md#plan-revisions-and-version-transitions](handoff-revision-common.md#plan-revisions-and-version-transitions). It applies here exactly as if written in place.
+
+Shared text for this section: [cooperative-cli-revision.md#revise-an-approved-plan](cooperative-cli-revision.md#revise-an-approved-plan). It applies here exactly as if written in place.
 
 <a id="external-operations-and-recovery-in-the-cooperative-cli"></a>
 ## External operations and recovery in the cooperative CLI

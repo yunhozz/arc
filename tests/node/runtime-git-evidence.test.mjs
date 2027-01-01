@@ -665,3 +665,135 @@ test('hostPath converts Git output to the native Windows form and leaves POSIX p
  assert.equal(convert('C:\\Users\\me','win32'),'C:\\Users\\me');
  assert.equal(convert('/repo/.git','darwin'),'/repo/.git');
 });
+
+test('file set changes are read before and after staging',realGit,async t=>{
+ const repo=planRepo(t),file=name=>path.join(repo.worktree,name);
+ for(const name of ['edit.mjs','gone.mjs','mode.mjs'])fs.writeFileSync(file(name),name+'\n');
+ repo.git('add','-A');repo.git('commit','-qm','base');
+ const target=observedTarget(repo);
+ fs.writeFileSync(file('edit.mjs'),'edited\n');
+ assert.equal(api.fileSetChanged((await api.readFileSetChanges({target})).changes),false);
+ fs.rmSync(file('gone.mjs'));fs.chmodSync(file('mode.mjs'),0o755);fs.writeFileSync(file('new.mjs'),'new\n');
+ const modified={path:'edit.mjs',status:'M',oldMode:'100644',newMode:'100644'};
+ const removed={path:'gone.mjs',status:'D',oldMode:'100644',newMode:'000000'};
+ const executable={path:'mode.mjs',status:'M',oldMode:'100644',newMode:'100755'};
+ assert.deepEqual(await api.readFileSetChanges({target}),{changes:[modified,removed,executable],untracked:['new.mjs'],unstaged:['edit.mjs','gone.mjs','mode.mjs']});
+ repo.git('add','-A');
+ const {stagedChanges}=await api.readCooperativeCommitGitEvidence({target,stagedChanges:true});
+ assert.deepEqual(stagedChanges,[modified,removed,executable,{path:'new.mjs',status:'A',oldMode:'000000',newMode:'100644'}]);
+ for(const [changes,untracked,expected] of [[[modified],[],false],[[modified],['new.mjs'],true],[[removed],[],true],[[executable],[],true]])
+  assert.equal(api.fileSetChanged(changes,untracked),expected);
+ assert.equal(Object.hasOwn(await api.readCooperativeCommitGitEvidence({target}),'stagedChanges'),false);
+});
+
+test('a review diff shows scoped changes and new files, and names other paths only',realGit,async t=>{
+ const repo=planRepo(t),file=name=>path.join(repo.worktree,name);
+ fs.mkdirSync(file('src'));fs.writeFileSync(file('src/a.mjs'),'before\n');fs.writeFileSync(file('outside.mjs'),'before\n');
+ repo.git('add','-A');repo.git('commit','-qm','base');
+ const target=observedTarget(repo);
+ fs.writeFileSync(file('src/a.mjs'),'after\n');fs.writeFileSync(file('src/new.mjs'),'one\ntwo\n');fs.writeFileSync(file('outside.mjs'),'hidden text\n');
+ const text=await api.readReviewDiff({target,paths:['src/']});
+ assert.match(text,/^-before\n\+after$/m);
+ assert.match(text,/^--- \/dev\/null\n\+\+\+ b\/src\/new\.mjs\n@@ -0,0 \+1,2 @@\n\+one\n\+two$/m);
+ assert.match(text,/^Other changed paths \(content not shown\):\n- outside\.mjs$/m);
+ assert.ok(!text.includes('hidden text'));
+});
+
+test('file set changes report links and names with spaces or non-ASCII characters',realGit,async t=>{
+ const repo=planRepo(t),file=name=>path.join(repo.worktree,name);
+ fs.writeFileSync(file('link.mjs'),'file\n');fs.writeFileSync(file('한글 이름.mjs'),'before\n');
+ repo.git('add','-A');repo.git('commit','-qm','base');
+ const target=observedTarget(repo);
+ fs.rmSync(file('link.mjs'));fs.symlinkSync('missing',file('link.mjs'));
+ fs.writeFileSync(file('한글 이름.mjs'),'after\n');
+ const changes=[{path:'link.mjs',status:'T',oldMode:'100644',newMode:'120000'},{path:'한글 이름.mjs',status:'M',oldMode:'100644',newMode:'100644'}];
+ assert.deepEqual((await api.readFileSetChanges({target})).changes,changes);
+ assert.equal(api.fileSetChanged(changes),true);
+ repo.git('add','-A');
+ assert.deepEqual(await api.readFileSetChanges({target}),{changes,untracked:[],unstaged:[]});
+ assert.deepEqual((await api.readCooperativeCommitGitEvidence({target,stagedChanges:true})).stagedChanges,changes);
+});
+
+test('staged change kinds add only their own field',realGit,async t=>{
+ const repo=planRepo(t),target=observedTarget(repo);
+ const plain=await api.readCooperativeCommitGitEvidence({target});
+ assert.deepEqual(await api.readCooperativeCommitGitEvidence({target,stagedChanges:true}),{...plain,stagedChanges:[]});
+});
+
+test('a review diff shows every kind of new file before and after staging',realGit,async t=>{
+ const repo=planRepo(t),file=name=>path.join(repo.worktree,name);
+ fs.mkdirSync(file('src/a'),{recursive:true});fs.writeFileSync(file('src/a/base.mjs'),'base\n');
+ repo.git('add','-A');repo.git('commit','-qm','base');
+ // Repository settings must not change the form of the diff.
+ repo.git('config','diff.noprefix','true');repo.git('config','color.ui','always');
+ const target=observedTarget(repo),binary=Buffer.from([1,0,2]);
+ fs.writeFileSync(file('src/a/base.mjs'),'changed\n');
+ fs.writeFileSync(file('src/a/empty.mjs'),'');
+ fs.writeFileSync(file('src/a/open.mjs'),'no newline');
+ fs.writeFileSync(file('src/a/binary.dat'),binary);
+ fs.writeFileSync(file('src/a/새 파일.mjs'),'한글\n');fs.chmodSync(file('src/a/새 파일.mjs'),0o755);
+ fs.symlinkSync('../../outside-target',file('src/a/link'));
+ fs.writeFileSync(file('src/ab'),'other text\n');
+ const read=()=>api.readReviewDiff({target,paths:['src/a']});
+ const common=text=>{
+  assert.match(text,/^--- a\/src\/a\/base\.mjs\n\+\+\+ b\/src\/a\/base\.mjs$/m);
+  assert.match(text,/^diff --git a\/src\/a\/empty\.mjs b\/src\/a\/empty\.mjs\nnew file mode 100644$/m);
+  assert.match(text,/^@@ -0,0 \+1 @@\n\+no newline\n\\ No newline at end of file$/m);
+  assert.match(text,/^diff --git a\/src\/a\/새 파일\.mjs b\/src\/a\/새 파일\.mjs\nnew file mode 100755$/m);
+  assert.match(text,/^\+한글$/m);
+  assert.match(text,/^diff --git a\/src\/a\/link b\/src\/a\/link\nnew file mode 120000$/m);
+  assert.match(text,/^\+\.\.\/\.\.\/outside-target\n\\ No newline at end of file$/m);
+  assert.match(text,/^Other changed paths \(content not shown\):\n- src\/ab$/m);
+  assert.ok(!text.includes('other text'));
+ };
+ const unstaged=await read();
+ common(unstaged);
+ assert.ok(unstaged.includes(`src/a/binary.dat: 3 bytes, ${hash(binary)}`));
+ repo.git('add','-A');
+ const staged=await read();
+ common(staged);
+ assert.match(staged,/^Binary files \/dev\/null and b\/src\/a\/binary\.dat differ$/m);
+});
+
+test('reading a review diff never writes the index and never lists untouched files',realGit,async t=>{
+ const repo=planRepo(t),file=name=>path.join(repo.worktree,name);
+ fs.mkdirSync(file('src'));
+ for(const name of ['src/a.mjs','src/same.mjs','outside.mjs','other.mjs','mode.mjs','gone.mjs','data.bin'])fs.writeFileSync(file(name),'before\n');
+ repo.git('add','-A');repo.git('commit','-qm','base');
+ const target=observedTarget(repo),index=repo.git('rev-parse','--path-format=absolute','--git-path','index').toString().trim();
+ for(const name of ['src/same.mjs','outside.mjs'])fs.utimesSync(file(name),1e9,1e9);
+ const read=async()=>{
+  const before=fs.readFileSync(index),text=await api.readReviewDiff({target,paths:['src/']});
+  assert.ok(fs.readFileSync(index).equals(before));
+  return text;
+ };
+ // Only the times of the files moved.
+ assert.equal(await read(),'');
+ fs.writeFileSync(file('src/a.mjs'),'after\n');fs.writeFileSync(file('other.mjs'),'after\n');fs.chmodSync(file('mode.mjs'),0o755);fs.rmSync(file('gone.mjs'));fs.writeFileSync(file('data.bin'),Buffer.from([0,1]));
+ const text=await read();
+ assert.deepEqual(text.match(/^diff --git .*$/gm),['diff --git a/src/a.mjs b/src/a.mjs']);
+ assert.ok(text.endsWith('Other changed paths (content not shown):\n- data.bin\n- gone.mjs\n- mode.mjs\n- other.mjs\n'),text);
+});
+
+test('a review diff needs valid scope paths',realGit,async t=>{
+ const target=observedTarget(planRepo(t));
+ assert.equal(await api.readReviewDiff({target,paths:['src/']}),'');
+ for(const paths of [[],undefined,[''],['/src'],['../src'],['.']])await assert.rejects(api.readReviewDiff({target,paths}),/Invalid review paths/);
+});
+
+test('change reads report an unborn, changed or concurrently moved HEAD',realGit,async t=>{
+ const repo=planRepo(t),target=observedTarget(repo);
+ const reads=[options=>api.readFileSetChanges({target,...options}),options=>api.readReviewDiff({target,paths:['src/'],...options})];
+ for(const read of reads){
+  let heads=0;
+  const gitRunner=({args,cwd})=>{
+   if(args[0]==='rev-parse'&&args[1]==='HEAD'&&++heads===3)return {status:0,stdout:Buffer.from(sha('d')+'\n')};
+   return spawnSync('git',args,{cwd});
+  };
+  await assert.rejects(read({gitRunner}),/HEAD drift/);
+ }
+ repo.git('commit','-qm','moved','--allow-empty');
+ for(const read of reads)await assert.rejects(read(),/HEAD drift/);
+ repo.git('checkout','-q','--orphan',target.branch+'-unborn');
+ for(const read of reads)await assert.rejects(read(),/Git evidence query failed: rev-parse/);
+});

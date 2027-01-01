@@ -23,7 +23,7 @@ test('each parallel rule is defined in exactly one instruction source', () => {
     ['planning-common.md', '<a id="parallel-plan-fields"></a>'],
     ['planning-common.md', '| `Serial reason` |'],
     ['planning-common.md', 'pass without the up-to-date artifact'],
-    ['coordination-common.md', '<a id="bridge-commit-window"></a>'],
+    ['coordination-bridge-common.md', '<a id="bridge-commit-window"></a>'],
     ['coordination-common.md', '| Implementer | `deferredArtifacts` |'],
     ['verification-common.md', '<a id="concurrent-task-overlap"></a>'],
     ['verification-common.md', 'imports or runs a module inside'],
@@ -46,11 +46,12 @@ test('plan fields define the block, two header tables and ARC names only as an e
 test('commit, coordination and verification carry the execution rules', () => {
   assert.match(read(refs + 'commit-common.md'), /only to artifacts listed in the plan's Deferred Artifacts table/);
   assert.match(read(refs + 'commit-common.md'), /until the integration task is accepted and committed/);
-  const coordination = read(refs + 'coordination-common.md');
-  assert.equal(coordination.includes('DO NOT prepare the next dispatch of the same workflow'), false);
-  assert.match(coordination, /holds only dispatches that depend on that dispatch's result/);
-  assert.match(coordination, /makes no commit, branch move or other ref change in that worktree\. This applies to every bridge role/);
-  const steps = section(coordination, 'bridge-commit-window').split('\n').filter(line => /^\d\. /.test(line));
+  const dispatch = read(refs + 'coordination-dispatch-common.md');
+  assert.equal(dispatch.includes('DO NOT prepare the next dispatch of the same workflow'), false);
+  assert.match(dispatch, /holds only dispatches that depend on that dispatch's result/);
+  const bridge = read(refs + 'coordination-bridge-common.md');
+  assert.match(bridge, /makes no commit, branch move or other ref change in that worktree\. This applies to every bridge role/);
+  const steps = section(bridge, 'bridge-commit-window').split('\n').filter(line => /^\d\. /.test(line));
   assert.equal(steps.length, 4);
   const overlap = section(read(refs + 'verification-common.md'), 'concurrent-task-overlap');
   for (const part of ['(a)', '(b)', '(c)', '`deferred-overlap`', 'every Implementer in the cycle', 'same Tester']) {
@@ -97,7 +98,7 @@ test('AC15 chooses commit timing from bridge dispatch state in the worktree', ()
   const commit = read(refs + 'commit-common.md');
   assert.doesNotMatch(commit, /On the native route/);
   assert.match(commit, /bridge dispatch whose workspace is that worktree.*`starting`.*`running`.*`unknown`.*bridge-commit-window.*whatever route.*otherwise commit/);
-  const window = section(read(refs + 'coordination-common.md'), 'bridge-commit-window');
+  const window = section(read(refs + 'coordination-bridge-common.md'), 'bridge-commit-window');
   assert.match(window, /Without a starting, running or unknown bridge dispatch in the worktree, commit right after acceptance/);
   const intro = window.split('\n').find(line => line.startsWith('Use this '));
   assert.ok(intro?.includes("before recording a verified task's progress while a bridge dispatch"), 'the window must open before progress is recorded');
@@ -107,7 +108,7 @@ test('AC15 chooses commit timing from bridge dispatch state in the worktree', ()
 });
 
 test('AC16 blocks resuming a dispatch in the worktree during its bridge commit window', () => {
-  const window = section(read(refs + 'coordination-common.md'), 'bridge-commit-window');
+  const window = section(read(refs + 'coordination-bridge-common.md'), 'bridge-commit-window');
   const firstStep = window.split('\n').find(line => line.startsWith('1. '));
   assert.match(firstStep, /resume no dispatch.*whose workspace is that worktree/);
 });
