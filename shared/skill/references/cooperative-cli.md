@@ -309,7 +309,7 @@ Angle-bracket placeholders stand for values from the response. When a stale-revi
 | `Current pending approved task and Orchestrator acceptance required; <causes>` | Resolve each reported cause before preparing acceptance. |
 | `Exact criteria, current required Tester checks and closed findings required; unrecorded check intents: <ids>` | Record the named check results and verify that every required check and finding is current before acceptance. |
 | `Exact criteria, current required Tester checks and closed findings required` | Match the registered criteria, supply current passing check evidence and close findings through the required rechecks. |
-| `Unresolved: <items>` | Inspect the `status` items and resolve the named intents, pending Planner stages, unresolved entries or pending revisions through their own procedures. |
+| `Unresolved: <items>` | Inspect the `status` items and resolve the named intents, pending Planner stages, unresolved entries ([Dispose of an unmatched result](cooperative-cli-revision.md#dispose-of-an-unmatched-result)) or pending revisions through their own procedures. |
 | `Stale request; resend with expectedRevision <rev>` | Use the current revision and a fresh `requestId` after a persisted hold. |
 
 Acceptance lists applicable causes in order: `expectedRevision must be <rev>`, `actor.role must be "orchestrator"`, `task <id> is not registered`, `task <id> has no current approval`, `task <id> status is <status>`, `existing acceptance <acceptanceId>`, `task <id> is already committed`. An unregistered task stops the list at that cause. The runtime joins causes with `; `.

@@ -88,6 +88,7 @@ tests/node/runtime-versions.test.mjs tests/node/runtime-assets.test.mjs tests/no
 | B10 | P3-T10 | P3-T9 | 같은 짝 문서와 생성물을 바꾼다 |
 | B11 | P3-T11 | P3-T10 | 같은 짝 문서와 생성물을 바꾼다 |
 | B12 | P3-T12 | P3-T11 | 같은 짝 문서와 생성물을 바꾼다 |
+| B13 | P3-T13 | P3-T12와 최종 리뷰 | 최종 지적의 수정 |
 
 확인이 실패해 작업을 빼면 다음 작업은 남은 바로 앞 작업을 기다린다.
 
@@ -2097,6 +2098,112 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 
 ---
 
+## P3-T13: 최종 리뷰의 지적 수정
+
+**목표와 범위:** 최종 Reviewer의 지적 FR-1(medium), FR-2(low), FR-3(low)을 고친다(spec 5.1, 5.4, 5.6 RF-2, S5). spec은 바뀌지 않는다. 최종 지적의 후속 작업이므로 task Tester 없이 Implementer → 같은 Reviewer로 확인하고, 통과할 때까지 commit하지 않는다.
+
+**Files**
+- Modify: `src/runtime/pair-relay.mts`(`attentionAfterWake`), `shared/skill/references/cooperative-cli.md`(hold 표의 `Unresolved` 줄), `shared/skill/references/coordination-common.md`(`Required references` 항목)
+- Test: `tests/node/pair-relay.test.mjs`, `tests/node/cooperative-cli-examples.test.mjs`, `tests/node/runtime-versions.test.mjs`(`baselineHash`)
+- Fixture: `installed-layout-golden.json`. Generated: `MANIFEST.sha256`
+
+**Parallel:**
+- Batch: B13
+- After: P3-T12, 최종 Tester와 최종 Reviewer의 첫 리뷰
+- Paths: 위 Files
+- Shared: `MANIFEST.sha256`, golden, `baselineHash`
+- Serial reason: 최종 지적의 수정
+
+**Interfaces:** 없음.
+
+- [x] **Step 1: 실패하는 테스트.** `pair-relay.test.mjs`의 끝:
+
+```js
+test('a native Tester that first starts after a resume leaves no start request behind',async t=>{
+ const record=chainFix({findings:[{id:'X2',severity:'low',verifyVia:'direct'}]});
+ Object.assign(record.members[1],{route:'native',platform:'claude',tokenHash:SHA('e')});
+ const f=await recordlessRelay(t,record,[done(1,['X2']),reviewed(2,'pass',{resolved:['X2']})]),{sleep}=f.ports;
+ afterDelivery(f,'rev-1',()=>{f.disk.content=SHA('f');});
+ assert.equal((await f.run(1)).pauseReason,'content_changed');
+ await resumePair(f,'again');
+ f.ports.prepareDispatch=async()=>{
+  f.leases.set('test-1',{...f.leases.get('impl-1'),dispatchId:'test-1',route:'native',state:'reserved',nativeAgentId:null});
+  return {decision:'allow',dispatchId:'test-1',route:'native'};
+ };
+ const asked=[];
+ f.ports.sleep=async ms=>{
+  await sleep(ms);
+  asked.push((await readPairRecord(f.home,PAIR_ID)).attention);
+  // The Orchestrator spawned the role and recorded observe started. It sent no attach.
+  Object.assign(f.leases.get('test-1'),{state:'running',nativeAgentId:'agent-t'});
+ };
+ await assert.rejects(f.run(2,{beforeStep:async name=>{if(name==='wait')throw Error('tester turn');}}),/tester turn/);
+ const {turn,attention}=await readPairRecord(f.home,PAIR_ID);
+ assert.deepEqual(asked,[{code:'start_member',role:T,dispatchId:'test-1'}]);
+ assert.deepEqual([turn.actor,turn.status,attention],[T,'active',null]);
+});
+```
+
+`cooperative-cli-examples.test.mjs`의 끝:
+
+```js
+test('the unresolved hold and the bridge read limit name their procedures', () => {
+  const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
+  const row = read('cooperative-cli.md').split('\n').find(line => line.startsWith('| `Unresolved: <items>` |')) ?? '';
+  assert.match(row, /unresolved entries \(\[Dispose of an unmatched result\]\(cooperative-cli-revision\.md#dispose-of-an-unmatched-result\)\)/);
+  assert.match(read('cooperative-cli-revision.md'), /^#+ Dispose of an unmatched result$/m);
+  assert.match(read('coordination-common.md'), /no read access outside the worktree, except the review folder of a Reviewer in a linked worktree under \[Final-stage pairs\]\(pair-final-stage-common\.md#pair-final-stage\)\./);
+});
+```
+
+- [x] **Step 2: 실패 확인.** 첫 테스트는 마지막 비교에서 `start_member`가 남아 실패한다. 둘째 테스트는 link가 없어 실패한다.
+- [x] **Step 3: 코드.** `pair-relay.mts`의 `attentionAfterWake`를 아래로 바꾼다.
+
+```ts
+ const attentionAfterWake=(role:string)=>{
+  const {attention}=pair;
+  const woken=attention?.code==='wake_member' && endsNativeTurn(pair,role);
+  return attention?.role===role && (woken || attention.code==='start_member')?null:attention;
+ };
+```
+
+- [x] **Step 4: 문장.** `cooperative-cli.md`의 `Unresolved: <items>` 줄에서 `unresolved entries`를 아래로 바꾼다.
+
+```text
+unresolved entries ([Dispose of an unmatched result](cooperative-cli-revision.md#dispose-of-an-unmatched-result))
+```
+
+`coordination-common.md`의 `a Claude bridge gets no read access outside the worktree.`를 아래로 바꾼다.
+
+```text
+a Claude bridge gets no read access outside the worktree, except the review folder of a Reviewer in a linked worktree under [Final-stage pairs](pair-final-stage-common.md#pair-final-stage).
+```
+
+- [x] **Step 5: GEN, 통과 확인.**
+- [x] **Step 6: Reviewer 재확인, 수락과 commit.** `fix(pair): 최종 리뷰의 지적 세 가지 수정`
+
+**완료 기준**
+- P3-T13-C1(S5, FR-1): native 역할이 시작하면 그 역할의 `start_member`가 모든 경로에서 사라진다.
+- P3-T13-C2(FR-2): `Unresolved` hold에서 처리 절차로 가는 link가 있다.
+- P3-T13-C3(FR-3): 공용 문서의 읽기 제한이 linked worktree의 실제 동작과 같다.
+
+**검사**
+
+| ID | 명령 |
+|---|---|
+| T13-K1 | NODE-TEST `tests/node/pair-relay.test.mjs tests/node/pair-service.test.mjs tests/node/pair-gates.test.mjs` |
+| T13-K2 | NODE-TEST `tests/node/cooperative-cli-examples.test.mjs tests/node/reference-parts.test.mjs tests/node/instruction-language.test.mjs tests/node/instruction-layout.test.mjs tests/node/rule-pins.test.mjs tests/node/package-references.test.mjs tests/node/composite-instructions.test.mjs tests/node/plan.test.mjs tests/node/test-baselines.test.mjs`와 RT-PINS |
+| T13-K3 | BUILD-CHECK, PINS, MANIFEST-CHECK, POLICY-CHECK |
+| T13-K4 | `ARC_MCP_SYSTEM=off PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests` |
+
+**고정된 것:** 규칙 pin은 바뀌지 않는다. `rendering-baseline.json`은 차이가 없을 것으로 본다. 차이가 이 작업의 문서에서 나오면 BASELINE으로 다시 만든다.
+
+**멈출 조건:** 위 파일 밖의 변경이 필요하면 멈춘다.
+
+**실행 결과:** 2027-01-01, review-fix 짝 `pair-516b4901c70e`에서 같은 Reviewer가 첫 확인에 통과시켰다. 지적 세 건이 해결됐고 새 지적은 없다. K1 447개, K2 423개, K4 219개 통과, K3 종료 코드 0. 새 relay 테스트는 수정 전 코드에서 `start_member`가 남아 실패했다.
+
+---
+
 ## 최종 검증
 
 세 plan이 모두 끝난 뒤 한 번 한다. 순서는 아래와 같다.
@@ -2128,6 +2235,8 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 
 **최종 동작 확인:** 이 단계에서는 없음. 화면 변경이 없고, 실제 짝의 동작은 재설치 뒤의 F1~F18이 확인한다.
 
+**실행 결과:** 2027-01-01, HEAD `186a4f10`에서 사용자가 승인한 전체 회귀를 실행했다. Node 7,643개 중 실패 0(217개 건너뜀), 따로 켠 Git 통합 테스트 99개 통과(건너뛴 것 중 60개 포함), Python 219개 통과, 정적 검사 여섯 개 종료 코드 0, P2-F1~F3 통과. 최종 Reviewer의 지적 세 건은 P3-T13에서 고쳤고, 그 뒤 전체 회귀는 다시 실행하지 않았다. 확인하지 않은 것: Windows와 Linux 전용 테스트, 실제 모델과 실제 짝의 실행.
+
 ## 개정 이력
 
 | 날짜 | 변경 | 이유 |
@@ -2135,3 +2244,4 @@ The linked worktree condition of [Final-stage pairs](pair-final-stage-common.md#
 | 2026-12-31 | P3-T9에 platform `coordination.md` 4개, 테스트 `a conditional section holds only its condition and links`, 기준 P3-T9-C4를 더함. spec 표기를 version 4로 고치고 C-1~C-3의 통과를 적음 | `Mixed routing`을 쓰지 않는 독자가 Gemini와 Grok의 host 제한과 옛 배정 기록의 위치를 건너뛰었다. 사용자가 같은 날 승인했다 |
 | 2027-01-01 | P3-T5에 `tests/node/runtime-ts-contract.test.mjs`를 더함(모듈 수 48 → 49) | 새 모듈을 세는 테스트가 파일 목록에서 빠져 있었다. 사용자가 같은 날 승인했다 |
 | 2027-01-01 | P3-T10의 공용 문장 세 개에서 platform 이름을 빼고, P3-T10~T12에 `tests/test_claude_payload.py`를 더함. P3-T10과 P3-T11에서 Codex와 Claude 문서의 native 시작 문장을 `prepare` 순서에 맞추고, `pair turn sent`를 첫 줄이 아닌 줄로도 알아보게 함 | Claude용 문서에 다른 platform 이름을 막는 테스트가 실패했다. 시작 문장은 P3-T9의 새 순서와 어긋났고, routed 역할은 보고의 첫 줄에 `arc-routing rev`를 쓴다 |
+| 2027-01-01 | P3-T13을 더함 | 최종 Reviewer가 지적 세 건(FR-1 medium, FR-2 low, FR-3 low)을 찾았다. 사용자가 같은 날 모두 고치도록 승인했다 |

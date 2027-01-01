@@ -3153,3 +3153,27 @@ test('a correction for UI evidence alone lists no message problem',async t=>{
  assert.equal((await f.run(1)).state,'passed');
  assert.match(f.resumed[0],/Correct any required UI evidence/);assert.doesNotMatch(f.resumed[0],/The last answer had these problems/);
 });
+
+test('a native Tester that first starts after a resume leaves no start request behind',async t=>{
+ const record=chainFix({findings:[{id:'X2',severity:'low',verifyVia:'direct'}]});
+ Object.assign(record.members[1],{route:'native',platform:'claude',tokenHash:SHA('e')});
+ const f=await recordlessRelay(t,record,[done(1,['X2']),reviewed(2,'pass',{resolved:['X2']})]),{sleep}=f.ports;
+ afterDelivery(f,'rev-1',()=>{f.disk.content=SHA('f');});
+ assert.equal((await f.run(1)).pauseReason,'content_changed');
+ await resumePair(f,'again');
+ f.ports.prepareDispatch=async()=>{
+  f.leases.set('test-1',{...f.leases.get('impl-1'),dispatchId:'test-1',route:'native',state:'reserved',nativeAgentId:null});
+  return {decision:'allow',dispatchId:'test-1',route:'native'};
+ };
+ const asked=[];
+ f.ports.sleep=async ms=>{
+  await sleep(ms);
+  asked.push((await readPairRecord(f.home,PAIR_ID)).attention);
+  // The Orchestrator spawned the role and recorded observe started. It sent no attach.
+  Object.assign(f.leases.get('test-1'),{state:'running',nativeAgentId:'agent-t'});
+ };
+ await assert.rejects(f.run(2,{beforeStep:async name=>{if(name==='wait')throw Error('tester turn');}}),/tester turn/);
+ const {turn,attention}=await readPairRecord(f.home,PAIR_ID);
+ assert.deepEqual(asked,[{code:'start_member',role:T,dispatchId:'test-1'}]);
+ assert.deepEqual([turn.actor,turn.status,attention],[T,'active',null]);
+});

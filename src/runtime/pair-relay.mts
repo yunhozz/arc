@@ -1072,7 +1072,8 @@ export async function runPairRelay({userHome,pairId,generation,mode='work',ports
  };
  const attentionAfterWake=(role:string)=>{
   const {attention}=pair;
-  return attention?.code==='wake_member' && attention.role===role && endsNativeTurn(pair,role)?null:attention;
+  const woken=attention?.code==='wake_member' && endsNativeTurn(pair,role);
+  return attention?.role===role && (woken || attention.code==='start_member')?null:attention;
  };
  const prepareMember=async(selected:PairMember)=>{
   await assertOwner();

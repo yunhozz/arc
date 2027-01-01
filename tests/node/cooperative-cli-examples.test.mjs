@@ -151,3 +151,11 @@ test('observation pair messages match the runtime', async () => {
     assert.deepEqual(messageProblems({pair, role: actor, seq, kind, body, questionIds: (body.answers ?? []).map(answer => answer.questionId)}), [], kind);
   }
 });
+
+test('the unresolved hold and the bridge read limit name their procedures', () => {
+  const read = name => fs.readFileSync(new URL(`../../shared/skill/references/${name}`, import.meta.url), 'utf8');
+  const row = read('cooperative-cli.md').split('\n').find(line => line.startsWith('| `Unresolved: <items>` |')) ?? '';
+  assert.match(row, /unresolved entries \(\[Dispose of an unmatched result\]\(cooperative-cli-revision\.md#dispose-of-an-unmatched-result\)\)/);
+  assert.match(read('cooperative-cli-revision.md'), /^#+ Dispose of an unmatched result$/m);
+  assert.match(read('coordination-common.md'), /no read access outside the worktree, except the review folder of a Reviewer in a linked worktree under \[Final-stage pairs\]\(pair-final-stage-common\.md#pair-final-stage\)\./);
+});
