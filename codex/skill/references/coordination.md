@@ -43,6 +43,7 @@ Shared text for this section: [coordination-common.md#coordination-context-disci
 - `request_user_input` uses `title`/`options`, never `question`.
 - Reviewer artifact: [verification](verification.md#task-acceptance-and-final-plan-acceptance).
 - Wait with maximum supported `wait_agent` timeout until completion; timeouts do not justify polling. Use `list_agents` only to resolve unknown names/state, NEVER sleep/short-wait loops. Batch corrections in one complete brief per objective. Long commands use one wait at maximum yield.
+- In `exec`, start a long wait with `// @exec: {"yield_time_ms": 120000}` and use the same yield for `wait`. Print the tool definitions that a path needs once. When a task will use a pair, read [Codex pair calls](pair-collaboration.md#codex-pair-calls) before the first `arc_init` or `arc_record`.
 
 Shared text for this section: [coordination-common.md#coordination-context-discipline-and-handoffs-2](coordination-common.md#coordination-context-discipline-and-handoffs-2). It applies here exactly as if written in place.
 

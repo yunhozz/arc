@@ -14,6 +14,68 @@ test('the batch documentation names every allowed tool and stop', async () => {
   }
 });
 
+test('Codex pair calls handle watch answers and use allowed batch tools', async () => {
+  const markdown = fs.readFileSync(new URL('../../codex/skill/references/pair-collaboration.md', import.meta.url), 'utf8');
+  const section = markdown.split('<a id="codex-pair-calls"></a>')[1]?.split(/^<a id=/m)[0];
+  const block = section?.match(/^```js\n([\s\S]*?)^```$/m);
+  assert.ok(block, 'missing wait script under codex-pair-calls');
+
+  const {BATCH_TOOLS} = await import('../../lib/mcp/tools.mjs');
+  const batches = [...section.matchAll(/^(\d+)\. (.*`arc_batch`.*)$/gm)];
+  assert.equal(batches.length, 3);
+  const batchTools = new Map();
+  for (const [, step, line] of batches) {
+    const tail = line.split('`arc_batch`')[1].split(/\. (?:In the same `exec`,|Then call )|, then the wait script/)[0];
+    const names = [...tail.matchAll(/`(arc_[a-z_]+)`/g)].map(([, name]) => name);
+    assert.ok(names.length >= 2, line);
+    for (const name of names) assert.ok(BATCH_TOOLS.includes(name), name);
+    batchTools.set(step, names);
+  }
+  assert.deepEqual({
+    step1StoresBase: /^1\. .*store `\{platform, cwd, workflow\}` .* as `base`/m.test(section),
+    step3BatchesPairOpen: batchTools.get('3').includes('arc_pair_open'),
+  }, {step1StoresBase: true, step3BatchesPairOpen: false});
+
+  const script = block[1].replace('<new ID>', 'wake-request');
+  const run = new Function('tools', 'load', 'text', `return (async () => {\n${script}\n})();`);
+  const pairId = 'pair-0123456789ab';
+  const base = {platform: 'codex', cwd: '/example', workflow: 'example'};
+  const pair = {tokens: {watch: 'watch-token', arc_implementer: 'implementer-token', arc_tester: 'tester-token'}};
+  const waiting = {status: 'waiting'};
+  const ended = {status: 'ended', pairId, state: 'passed', endReason: 'verified'};
+  const paused = {status: 'paused', pairId, pauseReason: 'requested'};
+  const wake = {status: 'attention', pairId, code: 'wake_member', role: 'arc_implementer'};
+  const start = {status: 'attention', pairId, code: 'start_member', role: 'arc_tester', dispatchId: 'test-dispatch'};
+  const attached = {exitCode: 0, result: {workflowId: 'example', decision: 'allow', pairId, token: 'renewed-token'}};
+  const wrap = value => ({content: [{type: 'text', text: JSON.stringify(value)}], isError: false});
+  const waitCall = ['pair_wait', {tokens: ['watch-token']}];
+  const attachCall = ['arc_pair_control', {...base, input: {pairId, requestId: 'wake-request', action: 'attach', role: 'arc_implementer'}}];
+
+  for (const {answers, calls, output} of [
+    {answers: [waiting, ended], calls: [waitCall, waitCall], output: [ended]},
+    {answers: [wake], calls: [waitCall, attachCall], output: [wake, attached]},
+    {answers: [start], calls: [waitCall], output: [start, 'tester-token']},
+    {answers: [paused], calls: [waitCall], output: [paused]},
+    {answers: [ended], calls: [waitCall], output: [ended]},
+  ]) {
+    const actualCalls = [], actualOutput = [];
+    const tools = {
+      async mcp__arc_pair__pair_wait(input) {
+        actualCalls.push(['pair_wait', input]);
+        assert.ok(answers.length, 'unexpected extra pair_wait');
+        return wrap(answers.shift());
+      },
+      async mcp__arc__arc_pair_control(input) {
+        actualCalls.push(['arc_pair_control', input]);
+        return wrap(attached);
+      },
+    };
+    await run(tools, key => ({pair, base})[key], value => actualOutput.push(value));
+    assert.deepEqual(actualCalls, calls);
+    assert.deepEqual(actualOutput, output);
+  }
+});
+
 test('cooperative CLI examples cover the task lifecycle and pass input validation', () => {
   const markdown = ['cooperative-cli.md', 'cooperative-cli-revision.md'].map(file => {
     const guide = new URL(`../../shared/skill/references/${file}`, import.meta.url);
